@@ -160,8 +160,8 @@ The store retains up to 200 problem-file associations (skipped or failed) for
 30 days, with at most three pending capture jobs. It prunes at app launch,
 capture and clear; expiry hides records even before cleanup. Images use separate
 private AsyncStorage keys. Only keys in this store's namespace are removed.
-Clearing receiver history invalidates queued capture and clears that receiver's
-local previews after successful remote deletion.
+Clearing this phone’s results invalidates queued capture and clears local previews
+for the current receiver.
 
 `PhotoThumbnailService.swift` captures local-only 160 × 160 JPEGs in batches of
 at most 20, on a dedicated serial utility queue. Each request is limited to

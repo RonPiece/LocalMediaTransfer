@@ -38,6 +38,7 @@ type PingServerOptions = {
 };
 
 export class ApiClient {
+  private localHistory: TransferHistoryItem[] = [];
   private serverUrl: string | null = null;
   private token: string | null = null;
   private connectedServerVersion: string | null = null;
@@ -58,7 +59,9 @@ export class ApiClient {
   }
 
   public setConfig(serverUrl: string, token: string) {
-    this.serverUrl = serverUrl.endsWith('/') ? serverUrl.slice(0, -1) : serverUrl;
+    const address = serverUrl.endsWith('/') ? serverUrl.slice(0, -1) : serverUrl;
+    if (address !== this.serverUrl || token !== this.token) this.localHistory = [];
+    this.serverUrl = address;
     this.token = token;
   }
 
@@ -155,56 +158,6 @@ export class ApiClient {
     return { files: parsedFiles };
   }
 
-  private parseTransferHistory(body: unknown): TransferHistoryItem[] {
-    if (!Array.isArray(body)) return [];
-    return body
-      .filter((item): item is TransferHistoryItem => typeof item === 'object' && item !== null)
-      .map(item => ({
-        sessionId: typeof item.sessionId === 'string' ? item.sessionId : undefined,
-        completedAt: typeof item.completedAt === 'number' || typeof item.completedAt === 'string' ? item.completedAt : undefined,
-        uploadedFiles: typeof item.uploadedFiles === 'number' ? item.uploadedFiles : undefined,
-        skippedFiles: typeof item.skippedFiles === 'number' ? item.skippedFiles : undefined,
-        failedFiles: typeof item.failedFiles === 'number' ? item.failedFiles : undefined,
-        averageSpeedMBps: typeof item.averageSpeedMBps === 'number' ? item.averageSpeedMBps : undefined,
-        peakSpeedMBps: typeof item.peakSpeedMBps === 'number' ? item.peakSpeedMBps : undefined,
-        selectedFiles: typeof item.selectedFiles === 'number' ? item.selectedFiles : undefined,
-        totalDurationMs: typeof item.totalDurationMs === 'number' ? item.totalDurationMs : undefined,
-        selectedAssets: typeof item.selectedAssets === 'number' ? item.selectedAssets : undefined,
-        expandedFiles: typeof item.expandedFiles === 'number' ? item.expandedFiles : undefined,
-        selectedBytes: typeof item.selectedBytes === 'number' ? item.selectedBytes : undefined,
-        selectedMediaBytes: typeof item.selectedMediaBytes === 'number'
-          ? item.selectedMediaBytes
-          : undefined,
-        additionalComponentsBytes: typeof item.additionalComponentsBytes === 'number'
-          ? item.additionalComponentsBytes
-          : undefined,
-        selectedMediaFiles: typeof item.selectedMediaFiles === 'number'
-          ? item.selectedMediaFiles
-          : undefined,
-        additionalComponentsFiles: typeof item.additionalComponentsFiles === 'number'
-          ? item.additionalComponentsFiles
-          : undefined,
-        uploadedBytes: typeof item.uploadedBytes === 'number' ? item.uploadedBytes : undefined,
-        skippedBytes: typeof item.skippedBytes === 'number' ? item.skippedBytes : undefined,
-        avoidedBytes: typeof item.avoidedBytes === 'number' ? item.avoidedBytes : undefined,
-        finalizationDuplicateBytes: typeof item.finalizationDuplicateBytes === 'number'
-          ? item.finalizationDuplicateBytes
-          : undefined,
-        checkDurationMs: typeof item.checkDurationMs === 'number' ? item.checkDurationMs : undefined,
-        uploadDurationMs: typeof item.uploadDurationMs === 'number' ? item.uploadDurationMs : undefined,
-        retries: typeof item.retries === 'number' ? item.retries : undefined,
-        completionStatus: item.completionStatus === 'completed' ||
-          item.completionStatus === 'mixed' ||
-          item.completionStatus === 'cancelled' ||
-          item.completionStatus === 'fatal'
-          ? item.completionStatus
-          : undefined,
-        files: Array.isArray(item.files)
-          ? item.files.filter(file => typeof file === 'object' && file !== null) as TransferHistoryItem['files']
-          : undefined,
-      }));
-  }
-
   public get url(): string {
     return this.serverUrl || '';
   }
@@ -265,7 +218,7 @@ export class ApiClient {
     try {
       const response = await this.transportFetch(`${this.serverUrl}/_health`, {
         method: 'GET',
-        headers: this.headers,
+        headers: { Accept: 'application/json' },
         signal: controller.signal,
       });
       
@@ -305,7 +258,7 @@ export class ApiClient {
     const response = await this.transportFetch(`${serverUrl}/pair/request`, {
       method: 'POST',
       headers: this.headers,
-      body: JSON.stringify({ deviceId, deviceName, credential }),
+      body: JSON.stringify({ deviceId, deviceName, credential, credentialVersion: 2 }),
     });
     return this.readPairingStatus(response, 'Pairing request failed');
   }
@@ -383,6 +336,7 @@ export class ApiClient {
   public async transferHistory(payload: TransferHistoryPayload): Promise<void> {
     if (!this.serverUrl) throw new Error("Server URL not configured");
     
+    this.localHistory = [payload, ...this.localHistory.filter(item => item.sessionId !== payload.sessionId)].slice(0, 120);
     const response = await this.transportFetch(`${this.serverUrl}/transfer_history`, {
       method: 'POST',
       headers: this.headers,
@@ -393,21 +347,11 @@ export class ApiClient {
   }
 
   public async getHistory(): Promise<TransferHistoryItem[]> {
-    if (!this.serverUrl) throw new Error("Server URL not configured");
-    const response = await this.transportFetch(`${this.serverUrl}/transfer_history/recent`, {
-      method: 'GET',
-      headers: this.headers,
-    });
-    return this.parseTransferHistory(await this.readJson(await this.requireOk(response, 'Failed to fetch history')));
+    return [...this.localHistory];
   }
 
   public async clearHistory(): Promise<void> {
-    if (!this.serverUrl) throw new Error("Server URL not configured");
-    const response = await this.transportFetch(`${this.serverUrl}/transfer_history`, {
-      method: 'DELETE',
-      headers: this.headers,
-    });
-    await this.requireOk(response, 'Failed to delete history');
+    this.localHistory = [];
   }
 
   public async cancelUploadSession(sessionId: string): Promise<void> {

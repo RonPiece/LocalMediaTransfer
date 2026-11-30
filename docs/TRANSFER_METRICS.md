@@ -61,9 +61,9 @@ Visible file sizes use decimal MB and GB as well.
   responses. Its current rate uses the same five-second acknowledged-media
   window and adaptive freshness rule as iOS. The sender samples the latest
   rate once per second while active so its own display expires on a stall.
-  It reports through the
-  existing trusted-device credential after approval; its telemetry does not
-  grant upload access.
+  It sends telemetry with the approved transfer grant and transfer ID. The
+  server checks that the reported session belongs to that transfer. The sender
+  reports its final rate and lifecycle event before retiring the grant.
 - Browser live rate uses XHR request-body progress (bytes sent by the browser),
   then smooths and reports that value. It can lead receiver acknowledgement
   during buffering, retries, or slow disk writes. Browser and native rates keep

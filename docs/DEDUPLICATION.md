@@ -15,7 +15,8 @@ proof.
   copies are retained. An unused incoming name is preserved; `(2)`, `(3)`, and
   later suffixes are used only when that incoming name is already occupied.
 - With skipping enabled, equal files in one outgoing iPhone window retain the
-  first picker-order item and report later items as skipped. If any member is
+  first upload candidate. Other copies wait for its acknowledged filename. If
+  that upload fails, another available copy can upload. If any member is
   already present on the receiver, every member is skipped against that
   authoritative receiver match.
 
@@ -129,8 +130,8 @@ Successful file details are omitted because the summary already accounts for
 them. At most 1,000 skipped/failed detail rows are reported by the iPhone for a
 session; aggregate totals remain complete, and a failed detailed-history POST
 is retried once as a summary-only record. WinUI named-pipe history messages
-contain bounded session summaries only, while authenticated HTTP history keeps
-the available problem details.
+contain bounded session summaries. Only the receiving PC can read or clear
+receiver-wide history. The iPhone displays its own results for the current connection.
 
 Clearing history never removes uploaded files. Isolated tests pass an explicit
 history database below their dedicated temporary root.

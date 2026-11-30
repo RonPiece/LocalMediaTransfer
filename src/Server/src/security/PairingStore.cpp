@@ -4,8 +4,11 @@
 #include <filesystem>
 #include <fstream>
 #include <openssl/sha.h>
+#include <openssl/rand.h>
 #include <nlohmann/json.hpp>
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 using json = nlohmann::json;
 
@@ -35,9 +38,13 @@ void PairingStore::load() {
     m_trusted.clear();
     std::ifstream input(m_path);
     if (!input) return;
+    bool migrate = false;
     try {
         const auto root = json::parse(input);
+        input.close();
+        migrate = root.value("version", 1) < 3;
         for (const auto& value : root.value("devices", json::array())) {
+            if (migrate && value.value("clientType", "ios") != "windows") continue;
             m_trusted.push_back({
                 value.value("id", ""), value.value("name", "iPhone"),
                 value.value("credentialHash", ""), value.value("lastIp", ""),
@@ -45,9 +52,11 @@ void PairingStore::load() {
                 value.value("clientType", "ios"),
                 value.value("authorizationMode", "direct_upload")});
         }
-    } catch (...) {
+    } catch (const json::exception&) {
         m_trusted.clear();
+        return;
     }
+    if (migrate) saveLocked();
 }
 
 void PairingStore::pruneLocked() const {
@@ -59,50 +68,41 @@ void PairingStore::pruneLocked() const {
 
 PairingStore::Status PairingStore::request(
     const std::string& id, const std::string& name, const std::string& credential,
-    const std::string& ip, bool autoApproveKnown) {
+    const std::string& ip, bool autoApproveKnown, std::string* requestId) {
     if (id.empty() || credential.size() < 32 || id.size() > 128 || name.size() > 128) {
         return Status::Denied;
     }
     std::lock_guard lock(m_mutex);
     pruneLocked();
     const auto hash = hashCredential(credential);
-    auto trusted = std::find_if(m_trusted.begin(), m_trusted.end(), [&](const auto& item) {
-        return item.id == id && item.credentialHash == hash;
-    });
+    auto pending = std::find_if(m_pending.begin(), m_pending.end(),
+        [&](const auto& item) { return item.id == id; });
+    if (pending != m_pending.end()) {
+        if (pending->denied || pending->credentialHash != hash ||
+            pending->name != name || pending->lastIp != ip) return Status::Denied;
+        if (requestId) *requestId = pending->requestId;
+        return Status::Pending;
+    }
+    auto trusted = std::find_if(m_trusted.begin(), m_trusted.end(),
+        [&](const auto& item) { return item.id == id; });
     if (trusted != m_trusted.end()) {
-        trusted->name = name;
-        trusted->lastIp = ip;
-        trusted->lastSeenUnix = unixNow();
-        saveLocked();
-        if (autoApproveKnown) return Status::Approved;
-        auto pending = std::find_if(m_pending.begin(), m_pending.end(), [&](const auto& item) { return item.id == id; });
-        if (pending == m_pending.end()) {
-            if (m_pending.size() >= MaxPendingRequests) return Status::AtCapacity;
-            m_pending.push_back({id, name, hash, ip,
-                std::chrono::steady_clock::now() + std::chrono::minutes(2), false,
-                trusted->clientType, trusted->authorizationMode});
+        if (trusted->clientType != "ios") return Status::Denied;
+        if (trusted->credentialHash == hash) {
+            trusted->name = name;
+            trusted->lastIp = ip;
+            trusted->lastSeenUnix = unixNow();
+            saveLocked();
+            if (autoApproveKnown) return Status::Approved;
         }
-        return Status::Pending;
     }
-    auto pending = std::find_if(m_pending.begin(), m_pending.end(), [&](const auto& item) {
-        return item.id == id;
-    });
-    if (pending == m_pending.end()) {
-        if (m_pending.size() >= MaxPendingRequests) return Status::AtCapacity;
-        m_pending.push_back({id, name, hash, ip,
-            std::chrono::steady_clock::now() + std::chrono::minutes(2), false,
-            "ios", "direct_upload"});
-        return Status::Pending;
-    }
-    if (pending->credentialHash != hash) {
-        pending->name = name;
-        pending->credentialHash = hash;
-        pending->lastIp = ip;
-        pending->expiresAt = std::chrono::steady_clock::now() + std::chrono::minutes(2);
-        pending->denied = false;
-        return Status::Pending;
-    }
-    return pending->denied ? Status::Denied : Status::Pending;
+    if (m_pending.size() >= MaxPendingRequests) return Status::AtCapacity;
+    unsigned char nonce[32];
+    if (RAND_bytes(nonce, sizeof nonce) != 1) return Status::Denied;
+    const auto ticket = hashCredential(std::string(reinterpret_cast<const char*>(nonce), sizeof nonce));
+    m_pending.push_back({ticket, id, name, hash, ip,
+        std::chrono::steady_clock::now() + std::chrono::minutes(2)});
+    if (requestId) *requestId = ticket;
+    return Status::Pending;
 }
 
 PairingStore::Status PairingStore::status(const std::string& id, const std::string& credential) const {
@@ -160,16 +160,18 @@ bool PairingStore::trustCredentialHash(
         clientType, authorizationMode});
     try { saveLocked(); }
     catch (...) { m_trusted.swap(previous); return false; }
+    m_pending.erase(std::remove_if(m_pending.begin(), m_pending.end(),
+        [&](const auto& value) { return value.id == id; }), m_pending.end());
     return true;
 }
 
-bool PairingStore::approve(const std::string& id) {
+bool PairingStore::approve(const std::string& requestId) {
     std::lock_guard lock(m_mutex);
     pruneLocked();
-    auto item = std::find_if(m_pending.begin(), m_pending.end(), [&](const auto& value) { return value.id == id; });
-    if (item == m_pending.end()) return false;
+    auto item = std::find_if(m_pending.begin(), m_pending.end(), [&](const auto& value) { return value.requestId == requestId; });
+    if (item == m_pending.end() || item->denied) return false;
     auto previous = m_trusted;
-    m_trusted.erase(std::remove_if(m_trusted.begin(), m_trusted.end(), [&](const auto& value) { return value.id == id; }), m_trusted.end());
+    m_trusted.erase(std::remove_if(m_trusted.begin(), m_trusted.end(), [&](const auto& value) { return value.id == item->id; }), m_trusted.end());
     m_trusted.push_back({item->id, item->name, item->credentialHash, item->lastIp,
         unixNow(), item->clientType, item->authorizationMode});
     try { saveLocked(); }
@@ -178,10 +180,10 @@ bool PairingStore::approve(const std::string& id) {
     return true;
 }
 
-bool PairingStore::deny(const std::string& id) {
+bool PairingStore::deny(const std::string& requestId) {
     std::lock_guard lock(m_mutex);
-    auto item = std::find_if(m_pending.begin(), m_pending.end(), [&](const auto& value) { return value.id == id; });
-    if (item == m_pending.end()) return false;
+    auto item = std::find_if(m_pending.begin(), m_pending.end(), [&](const auto& value) { return value.requestId == requestId; });
+    if (item == m_pending.end() || item->denied) return false;
     item->denied = true;
     return true;
 }
@@ -237,14 +239,18 @@ void PairingStore::saveLocked() const {
         std::ofstream output;
         output.exceptions(std::ios::failbit | std::ios::badbit);
         output.open(temp, std::ios::trunc);
-        output << json{{"version", 2}, {"devices", devices}}.dump(2);
+        output << json{{"version", 3}, {"devices", devices}}.dump(2);
         output.flush();
         output.close();
     }
+#ifdef _WIN32
     if (!MoveFileExW(std::filesystem::path(temp).c_str(), path.c_str(),
             MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
         std::error_code ec;
         std::filesystem::remove(temp, ec);
         throw std::runtime_error("Unable to persist trusted devices");
     }
+#else
+    std::filesystem::rename(temp, path);
+#endif
 }

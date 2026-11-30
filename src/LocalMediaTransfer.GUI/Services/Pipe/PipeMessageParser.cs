@@ -88,6 +88,7 @@ namespace LocalMediaTransfer.GUI.Services
                         PipeMessageKind.PairingRequest,
                         new PairingRequestData
                         {
+                            RequestId = PipeValueValidator.Identifier(data.GetProperty("requestId").GetString() ?? "", 64, "requestId"),
                             DeviceId = PipeValueValidator.Identifier(
                                 data.GetProperty("deviceId").GetString() ?? "",
                                 128,

@@ -82,7 +82,7 @@ export function useDashboardHistory() {
 
   const confirmClearHistory = React.useCallback(() => {
     const scope = api.url;
-    Alert.alert('Delete transfer history?', 'This permanently removes the saved transfer history from the desktop.', [
+    Alert.alert('Delete transfer history?', 'Clear the transfer results shown on this phone?', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',

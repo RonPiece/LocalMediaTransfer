@@ -1170,6 +1170,24 @@ test('chunk retries are counted through the retry callback', async () => {
     assert.equal(retries, 1);
 });
 
+test('chunk retry stops when another worker observes an expired link during backoff', async () => {
+    const { context, workers } = loadWorkers();
+    let expired = false;
+    let attempts = 0;
+    context.setTimeout = callback => {
+        expired = true;
+        callback();
+    };
+    context.XMLHttpRequest = class {
+        constructor() { this.upload = {}; }
+        open() {}
+        send() { attempts++; this.onerror(); }
+    };
+    await assert.rejects(workers.uploadChunkXHR('/upload_chunk', {}, { size: 4 },
+        1000, 2, undefined, undefined, undefined, () => expired), /expired/);
+    assert.equal(attempts, 1);
+});
+
 test('chunk upload does not retry terminal client errors', async () => {
     const { context, workers } = loadWorkers();
     let attempts = 0;
@@ -1303,4 +1321,45 @@ test('timing parser allows only bounded known numeric phases and reset clears to
     manager.logClientEvent = () => {};
     manager.resetFiles();
     assert.equal(manager.getTimingSummary().requestCount, 0);
+});
+
+test('preflight batches both stages at 100 files and preserves responses', async () => {
+    for (const count of [100, 101, 1000]) {
+        const { preflight } = loadPreflight();
+        const sizes = [];
+        preflight.post = async (url, files) => {
+            sizes.push(files.length);
+            return { files: files.map(file => ({ id: file.id, action: 'hash_required' })) };
+        };
+        preflight.hashFile = async () => 'a'.repeat(64);
+        const files = Array.from({ length: count }, (_, id) => ({ id, name: 'f' + id, size: 1 }));
+        await preflight.run(files, { setFileProgress() {} });
+        assert.equal(sizes.length, 2 * Math.ceil(count / 100));
+        assert.ok(sizes.every(size => size > 0 && size <= 100));
+        assert.equal(sizes.reduce((a, b) => a + b), count * 2);
+    }
+});
+
+test('a selection over the wire limit preserves the original queue', () => {
+    const { manager, context } = loadManager();
+    manager.fileQueue = [{ id: 'original' }];
+    let warned = false;
+    context.window.Modals.showDialog = () => { warned = true; };
+    assert.equal(manager.addFiles(Array.from({ length: 1000 })), false);
+    assert.equal(warned, true);
+    assert.deepEqual(manager.fileQueue.map(file => file.id), ['original']);
+});
+
+test('expired preflight authorization stops scheduling uploads', async () => {
+    const { manager, context } = loadManager();
+    manager.fileQueue = [{ id: 'pending', name: 'pending.jpg', size: 1 }];
+    let expired = false, uploads = 0;
+    context.window.SecurityManager.clearBrowserAuthorization = () => {};
+    context.window.SecurityManager.showAccessError = () => { expired = true; };
+    context.window.DuplicatePreflight.run = async () => { throw Object.assign(new Error('expired'), { status: 403 }); };
+    manager.worker = async () => { uploads++; };
+    await manager.uploadFiles();
+    assert.equal(uploads, 0);
+    assert.equal(expired, true);
+    assert.equal(context.window.SecurityManager.isValid, false);
 });

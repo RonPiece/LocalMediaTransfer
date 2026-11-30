@@ -85,7 +85,7 @@ static void hashing() {
 
 static size_t temporaryFiles(const fs::path& path) {
     size_t count = 0;
-    for (const auto& entry : fs::directory_iterator(path))
+    for (const auto& entry : fs::directory_iterator(path / "Local Media Transfer Data" / "staging"))
         if (entry.path().filename().string().rfind(".lmt-upload-", 0) == 0) ++count;
     return count;
 }
@@ -308,10 +308,71 @@ static void inventoryPaging(const fs::path& root) {
     require(cache.size() <= 256, "Preflight cache exceeded its bound");
 }
 
+static void stagingRecovery(const fs::path& path) {
+    const auto staging = path / "Local Media Transfer Data" / "staging";
+    fs::create_directories(staging);
+    const auto name = ".lmt-upload-" + std::string(64, 'a') + ".tmp";
+    std::ofstream(staging / name) << "abandoned";
+    std::ofstream(path / ".ios-1785139292612-159.tmp") << "user data";
+    {
+        FileWriter writer(path.u8string(), openedEngine(path));
+        require(!fs::exists(staging / name), "Staged orphan survived restart");
+        require(writer.initFile("owner-file", name, 3), "Could not start temporary-looking user file");
+        require(writer.writeChunk("owner-file", 0, "abc", 3) == ChunkWriteStatus::Success, "Upload failed");
+        require(writer.finalizeFileResult("owner-file").disposition == FileFinalizeDisposition::Saved,
+            "Temporary-looking user file was not saved");
+    }
+    FileWriter restarted(path.u8string(), openedEngine(path));
+    require(fs::file_size(path / name) == 3, "Restart removed a completed upload");
+    require(fs::exists(path / ".ios-1785139292612-159.tmp"), "Restart removed legacy-looking user file");
+}
+
+static void pairingMigration(const fs::path& base) {
+    fs::create_directories(base);
+    const auto path = base / "devices.json";
+    const std::string phone(32, '1'), windows(32, '2');
+    nlohmann::json legacy = {{"version", 2}, {"devices", {
+        {{"id", "phone"}, {"credentialHash", HashEngine::computeHash(phone.data(), phone.size())}},
+        {{"id", "pc"}, {"clientType", "windows"}, {"authorizationMode", "approval_required"},
+         {"credentialHash", HashEngine::computeHash(windows.data(), windows.size())}}
+    }}};
+    std::ofstream(path) << legacy.dump();
+    PairingStore store(path.u8string());
+    store.load();
+    require(!store.validateCredential(phone), "Migrated phone credential still accepted");
+    require(store.findDeviceByCredential(windows).has_value(), "Windows trust lost in migration");
+    const auto saved = nlohmann::json::parse(std::ifstream(path));
+    require(saved.at("version") == 3 && saved.at("devices").size() == 1, "Migration not persisted");
+    std::string ticket;
+    require(store.request("phone", "phone", std::string(32, '3'), "127.0.0.1", false, &ticket)
+        == PairingStore::Status::Pending && store.approve(ticket), "Phone could not pair again");
+    store.load();
+    require(store.validateCredential(std::string(32, '3')), "New phone trust lost on restart");
+}
+
 static void pairingCapacity(const fs::path& base) {
     fs::create_directories(base);
     PairingStore pairing((base / "devices.json").u8string());
     const std::string credential(32, 'a');
+    std::string first, retry;
+    require(pairing.request("test", "iPhone", credential, "127.0.0.1", false, &first)
+        == PairingStore::Status::Pending && !first.empty(), "Missing approval ticket");
+    require(pairing.request("test", "iPhone", credential, "127.0.0.1", false, &retry)
+        == PairingStore::Status::Pending && retry == first, "Retry changed the approval ticket");
+    const std::string other(32, 'b');
+    require(pairing.request("test", "iPhone", other, "127.0.0.1", false)
+        == PairingStore::Status::Denied, "Pending credential was replaced");
+    require(!pairing.approve("test") && pairing.approve(first) && !pairing.approve(first),
+        "Approval was not bound to a live ticket");
+    require(pairing.validateCredential(credential) && !pairing.validateCredential(other),
+        "Wrong credential approved");
+    std::string staleTicket;
+    require(pairing.request("shared-id", "iPhone", credential, "127.0.0.1", false, &staleTicket)
+        == PairingStore::Status::Pending, "Missing pending request");
+    require(pairing.trustCredentialHash("shared-id", "PC",
+        HashEngine::computeHash(other.data(), other.size()), "127.0.0.1", "windows", "approval_required"),
+        "Windows trust was not persisted");
+    require(!pairing.approve(staleTicket), "Superseded pairing request was approved");
     for (size_t index = 0; index < PairingStore::MaxPendingRequests; ++index) {
         require(pairing.request("device-" + std::to_string(index), "iPhone",
             credential, "127.0.0.1", false) == PairingStore::Status::Pending,
@@ -396,6 +457,11 @@ static void sqliteFailureInvariants(const fs::path& base) {
     };
     history.recordSession(payload("original.bin"), "127.0.0.1");
     const std::string before = history.recentSessionsJson();
+    bool ownerRejected = false;
+    try { history.recordSession(payload("replacement.bin"), "127.0.0.1", "different-owner"); }
+    catch (const std::invalid_argument&) { ownerRejected = true; }
+    require(ownerRejected && history.recentSessionsJson() == before,
+        "A different owner overwrote existing history");
     for (const char* operation : {"step statement", "commit transaction"}) {
         int steps = 0;
         lmt::sqlite::faultOperation = [&](const char* observed) {
@@ -426,6 +492,7 @@ int main() {
         catch (const fmt::format_error&) { invalidFormatRejected = true; }
         require(invalidFormatRejected, "Invalid numeric format was not rejected");
         sqliteFailureInvariants(directory.path / "sqlite-failures");
+        pairingMigration(directory.path / "pairing-migration");
         pairingCapacity(directory.path / "pairing-capacity");
         inventoryPaging(directory.path / "inventory");
         sessionExhaustion(directory.path / "sessions");
@@ -433,14 +500,7 @@ int main() {
         storageFailures(directory.path / "faults");
         mappingWindowReuse(directory.path / "mapping-window");
         metadataMigration(directory.path / "metadata-migration");
-        const auto cleanup = directory.path / "cleanup";
-        fs::create_directories(cleanup);
-        const auto orphan = cleanup / (".lmt-upload-" + std::string(64, 'a') + ".tmp");
-        std::ofstream(orphan) << "abandoned";
-        std::ofstream(cleanup / ".user-notes.tmp") << "preserve";
-        { FileWriter writer(cleanup.u8string(), openedEngine(cleanup));
-          require(!fs::exists(orphan), "Owned orphan was not removed");
-          require(fs::exists(cleanup / ".user-notes.tmp"), "Unrelated temp file was removed"); }
+        stagingRecovery(directory.path / "cleanup");
         std::cout << "Native storage regression tests passed\n";
         return 0;
     } catch (const std::exception& error) {

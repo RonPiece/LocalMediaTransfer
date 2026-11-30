@@ -214,6 +214,23 @@ export class TransferDiagnostics {
     }
   }
 
+  recordConfirmedOutgoingSkip(windowIndex: number, bytes: number): void {
+    const index = this.windowIndexById.get(windowIndex);
+    if (index === undefined) return;
+    const window = this.report.windows[index];
+    for (const totals of [this.report, window]) {
+      totals.preflightSkippedFiles++;
+      totals.preflightSkippedBytes += bytes;
+      totals.plannedUploadBytes -= bytes;
+      if (totals.preflight) {
+        totals.preflight.outgoingSkippedFiles++;
+        totals.preflight.outgoingSkippedBytes += bytes;
+        totals.preflight.hashedThenUploadedFiles--;
+        totals.preflight.hashedThenUploadedBytes -= bytes;
+      }
+    }
+  }
+
   markWindowEnqueued(windowIndex: number, queueMaxDepth: number): void {
     const index = this.windowIndexById.get(windowIndex);
     const window = index === undefined ? undefined : this.report.windows[index];

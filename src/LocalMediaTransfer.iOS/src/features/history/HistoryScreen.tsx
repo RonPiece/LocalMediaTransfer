@@ -138,7 +138,7 @@ export default function HistoryScreen({
   return (
     <View className="flex-1 bg-background dark:bg-background-dark">
       <SafeAreaView edges={['top']} className="flex-1">
-        <ScreenHeader title="History" subtitle="Recent history on this receiver" />
+        <ScreenHeader title="History" subtitle="Transfers from this phone during this connection" />
         <ScrollView
           refreshControl={isConnected ? <RefreshControl refreshing={loading} onRefresh={onRefresh} tintColor={palette.primary} /> : undefined}
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 28 }}
@@ -147,7 +147,7 @@ export default function HistoryScreen({
             <EmptyState
               icon="desktop-outline"
               title="Connect to view history"
-              message="Transfer history is stored by the receiver and is available after a secure connection."
+              message="Connect and transfer media to see this phone’s results."
               action={<PrimaryButton title="Open Connect" icon="link-outline" onPress={onConnect} />}
             />
           ) : (
@@ -178,7 +178,7 @@ export default function HistoryScreen({
                 </TouchableOpacity>
               )}
               {!loading && items.length === 0 ? (
-                <EmptyState icon="time-outline" title="No receiver history" message="Completed transfers will appear here." />
+                <EmptyState icon="time-outline" title="No transfers yet" message="Completed transfers will appear here." />
               ) : filtered.length === 0 ? (
                 <EmptyState icon="filter-outline" title="No matching transfers" message="Try another history filter." />
               ) : filtered.map(item => {

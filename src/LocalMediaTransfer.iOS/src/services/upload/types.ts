@@ -26,6 +26,7 @@ export type PreparedUploadFile = {
   nativeUri: string;
   size: number;
   computedHash: string;
+  contentDigest?: string;
   transferFilename: string;
   filenameSource: 'apple-resource' | 'expo-fallback';
   temporary?: boolean;

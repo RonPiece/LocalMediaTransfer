@@ -1,4 +1,7 @@
 {
+  "modal.queueLimit": "ניתן לבחור עד 1,000 קבצים להעברה",
+  "modal.partialTitle": "חלק מהקבצים נכשלו",
+  "modal.failedTitle": "ההעברה נכשלה",
   "app.title": "מרכז העברת קבצים",
   "app.subtitle": "העלה תמונות, וידאו וארכיונים בקלות",
   "upload.zoneAria": "אזור העלאת קבצים",

@@ -203,3 +203,15 @@ test('large file lists avoid per-row compositor layers and live-region churn', (
     assert.equal(workerSource.includes("'file_success'"), false);
     assert.match(workerSource, /now - meta\._lastUIUpdate >= 100/);
 });
+
+test('completion always reports failures and distinguishes mixed and failed runs', () => {
+    for (const [processed, failed, title] of [[2, 0, 'Transfer Complete'], [1, 1, 'Some files failed'], [0, 2, 'Transfer failed']]) {
+        const { modals, document } = loadModals();
+        modals.showUploadCompleteModal(processed, 0, 1000, failed);
+        const labels = document.body.descendants().map(el => el.textContent);
+        assert.ok(labels.includes(title));
+        assert.ok(labels.includes('Failed'));
+        assert.ok(labels.includes(String(failed)));
+        assert.equal(labels.includes('✓'), failed === 0);
+    }
+});

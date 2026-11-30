@@ -398,7 +398,14 @@ window.UploadManager = {
         }
 
         const arr = Array.from(files);
-        if (!arr.length) return false;
+        if (!arr.length || this.authorizationExpired) return false;
+        if (this.fileQueue.length + arr.length > window.TransferLimits.MaxQueuedFiles) {
+            window.Modals.showDialog({
+                id: 'queueLimitModal',
+                title: window.I18n?.t('modal.queueLimit') || 'Select up to 1,000 files per transfer'
+            });
+            return false;
+        }
 
         const queueStartIndex = this.fileQueue.length;
 
@@ -448,7 +455,19 @@ window.UploadManager = {
         return true;
     },
 
+    expireAuthorization() {
+        if (this.authorizationExpired) return;
+        this.authorizationExpired = true;
+        const security = window.SecurityManager;
+        security.clearBrowserAuthorization(security.token);
+        security.isValid = false;
+        security.token = null;
+        security.disableControls();
+        security.showAccessError('invalid');
+    },
+
     async uploadFiles() {
+        if (this.authorizationExpired) return;
         if (this.isUploadInProgress) {
             this.logClientEvent('WARN', 'upload_reentry_blocked', 'Upload clicked while upload already in progress');
             return;
@@ -551,6 +570,10 @@ window.UploadManager = {
                     this.totalBytes);
                 this.refreshOverallProgress();
             } catch (error) {
+                if (error.status === 401 || error.status === 403) {
+                    this.expireAuthorization();
+                    return;
+                }
                 this.logClientEvent(
                     'WARN',
                     'preflight_fallback',
@@ -591,6 +614,7 @@ window.UploadManager = {
                     workers.push(this.worker());
                 }
                 await Promise.all(workers);
+                if (this.authorizationExpired) return;
             }
             this.uploadDurationMs = Date.now() - uploadStartedAt;
             this.refreshOverallProgress();
@@ -614,7 +638,8 @@ window.UploadManager = {
             window.Modals.showUploadCompleteModal(
                 processedFiles,
                 skippedFiles,
-                totalDurationMs);
+                totalDurationMs,
+                this.fileQueue.filter(file => file.failed).length);
 
             this.logClientEvent('INFO', 'upload_finished', 'Upload run finished', {
                 successCount: this.successCount,
@@ -704,7 +729,7 @@ window.UploadManager = {
     },
 
     async worker() {
-        while (true) {
+        while (!this.authorizationExpired) {
             let next = null;
             while (this.nextUploadIndex < this.fileQueue.length) {
                 const candidate = this.fileQueue[this.nextUploadIndex++];
@@ -808,6 +833,10 @@ window.UploadManager = {
     },
 
     setUploadUiState(isUploading) {
+        if (this.authorizationExpired) {
+            window.SecurityManager.disableControls();
+            return;
+        }
         const controls = [
             this.elements.uploadBtn,
             this.elements.chooseBtn,

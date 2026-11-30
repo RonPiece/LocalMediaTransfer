@@ -192,6 +192,9 @@ export class UploadManager {
         if (previewRequests.length < MAX_PROBLEM_PREVIEWS) previewRequests.push({ fileId: file.id, asset });
       }
     };
+    // A group becomes skippable only after one member has a receiver-confirmed name.
+    const savedByDigest = new Map<string, string>();
+    const pendingByDigest = new Map<string, Promise<void>>();
     const outgoingHashes: OutgoingHashRegistry = new Map();
     const outcomes = new TransferOutcomes();
     const preparedOutcomeAssetIds = new Set<string>();
@@ -505,13 +508,13 @@ export class UploadManager {
             let windowPreflightSkippedBytes = 0;
             for (const file of window.files) {
               preparedOutcomeAssetIds.add(file.asset.id);
-              // Windows cancellation and startup cleanup identify partial iOS
-              // uploads by the `ios-<timestamp>-` prefix. Keep the opaque
+              // Windows cancellation identifies partial iOS uploads by the `ios-<timestamp>-` prefix. Keep the opaque
               // PhotoKit variant ID in preflight/history, but use a stable,
               // session-scoped numeric ID for the chunk protocol.
               file.computedHash = `${sessionId}-${++nextUploadFileSequence}`;
               file.preflightAction = preflight.preflightResults.get(file.variantId) ?? 'upload';
               file.duplicateMatchedFilename = preflight.matchedFilenames.get(file.variantId);
+              file.contentDigest = preflight.computedHashes.get(file.variantId);
               file.duplicateSource = preflight.duplicateSources.get(file.variantId);
               file.preflightFailureCode = preflight.hashFailureCodes.get(file.variantId);
               if (file.preflightAction === 'skip') {
@@ -656,6 +659,30 @@ export class UploadManager {
             computedHash,
             transferFilename,
           } = item;
+
+          const digest = item.contentDigest;
+          let finishAttempt: (() => void) | undefined;
+          if (digest && !item.preflightFailureCode && item.preflightAction !== 'skip') {
+            // Recheck after every wake-up: another worker may already be retrying the group.
+            while (pendingByDigest.has(digest)) {
+              await pendingByDigest.get(digest);
+              if (this.isCancelled) return;
+            }
+            const saved = savedByDigest.get(digest);
+            if (saved) {
+              item.preflightAction = 'skip';
+              item.duplicateMatchedFilename = saved;
+              item.duplicateSource = 'outgoing-selection';
+              preflightSkippedFiles++;
+              preflightSkippedBytes += size;
+              plannedUploadMediaBytes -= size;
+              diagnosticPlannedUploadBytes -= size;
+              diagnostics.recordConfirmedOutgoingSkip(item.windowIndex, size);
+            } else {
+              const attempt = new Promise<void>(resolve => { finishAttempt = resolve; });
+              pendingByDigest.set(digest, attempt);
+            }
+          }
 
           if (item.preflightAction === 'skip') {
             outcomes.skip(item.variantId, size, 'preflight');
@@ -873,6 +900,7 @@ export class UploadManager {
               }
             }
 
+            if (digest && savedFilename) savedByDigest.set(digest, savedFilename);
             if (serverSkipped) {
               outcomes.skip(item.variantId, size, 'finalization');
               recordHistoryProblem({
@@ -958,6 +986,10 @@ export class UploadManager {
             });
             onProgress(progressFor(item, 'failed'));
           } finally {
+            if (digest && finishAttempt) {
+              pendingByDigest.delete(digest);
+              finishAttempt();
+            }
             await releasePreparedFile(nativeUri);
             markUploadWorkerIdle();
           }

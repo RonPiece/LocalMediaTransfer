@@ -104,6 +104,7 @@ window.UploadWorkers = {
                 }
                 
             } catch (error) {
+                if (error.status === 401 || error.status === 403) manager.expireAuthorization();
                 meta.failed = true;
                 this.clearFileSpeed(manager, meta);
                 if (!wasFailedBefore) {
@@ -212,10 +213,10 @@ window.UploadWorkers = {
         });
     },
 
-    // NEW HELPER: Replaces fetch with XHR to unlock mid-chunk progress events
-    async uploadChunkXHR(url, headers, chunk, timeoutMs, retries, onRetry, onProgress, onTiming) {
+    async uploadChunkXHR(url, headers, chunk, timeoutMs, retries, onRetry, onProgress, onTiming, authorizationExpired) {
         let attempt = 0;
         while (true) {
+            if (authorizationExpired?.()) throw new Error("Access link expired");
             try {
                 const responseText = await new Promise((resolve, reject) => {
                     const xhr = new XMLHttpRequest();
@@ -359,7 +360,8 @@ window.UploadWorkers = {
                 (requestStartedAt, xhr) => this.recordRequestTiming(
                     meta,
                     requestStartedAt,
-                    xhr)
+                    xhr),
+                () => manager.authorizationExpired
             );
 
             if (i === totalChunks - 1) {

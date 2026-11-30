@@ -196,20 +196,7 @@ window.ProgressTracker = {
 
     // Mark file as skipped
     markFileSkipped(fileRef, text) {
-        const ui = this.resolveFileUI(fileRef);
-        if (!ui || !ui.container) return;
-
-        ui.container.className = 'file-item success small';
-        if (ui.progressText) ui.progressText.textContent = text;
-        if (ui.progressBar) {
-            this.applyProgressTransform(ui.progressBar, 100);
-            ui.progressBar.setAttribute('aria-valuetext', text);
-        }
-
-        if (ui.icon) {
-            ui.icon.className = 'file-icon file-icon-success';
-            window.LocalIcons?.setIcon(ui.icon, 'check');
-        }
+        this.markFileSuccess(fileRef, text);
     },
 
     // Mark file as error

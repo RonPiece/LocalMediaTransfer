@@ -132,10 +132,10 @@ internal static class TestHarness
             await File.WriteAllTextAsync(metadataMigrationMarker, "legacy metadata");
 
             server = await StartServerAsync(context, benchmarkMode: false, allowInsecureHttp: false);
-            if (File.Exists(managedOrphan))
+            if (!File.Exists(managedOrphan))
             {
                 throw new InvalidOperationException(
-                    "Server startup did not remove a managed orphaned iOS upload file.");
+                    "Server startup removed a user file with a legacy temporary name.");
             }
             if (!File.Exists(unrelatedTemporaryFile))
             {
@@ -1464,33 +1464,19 @@ internal static class TestHarness
             historyResponse.EnsureSuccessStatusCode();
         }
         using var recent = await http.GetAsync("/transfer_history/recent");
-        string recentBody = await recent.Content.ReadAsStringAsync();
-        recent.EnsureSuccessStatusCode();
-        using JsonDocument recentJson = JsonDocument.Parse(recentBody);
-        JsonElement historyItem = recentJson.RootElement.EnumerateArray().FirstOrDefault(
-            item => item.GetProperty("sessionId").GetString() == "history-test");
-        if (historyItem.ValueKind == JsonValueKind.Undefined)
-        {
-            throw new InvalidOperationException("Transfer history session was not persisted.");
-        }
-        JsonElement skippedHistory = historyItem.GetProperty("files")
-            .EnumerateArray()
-            .First(item => item.GetProperty("id").GetString() == "history-skip");
-        if (historyItem.GetProperty("selectedAssets").GetInt32() != 1 ||
-            historyItem.GetProperty("expandedFiles").GetInt32() != 3 ||
-            historyItem.GetProperty("selectedMediaBytes").GetInt64() != content.Length / 2 ||
-            historyItem.GetProperty("additionalComponentsBytes").GetInt64() != content.Length - content.Length / 2 ||
-            historyItem.GetProperty("selectedMediaFiles").GetInt32() != 1 ||
-            historyItem.GetProperty("additionalComponentsFiles").GetInt32() != 2 ||
-            historyItem.GetProperty("completionStatus").GetString() != "cancelled" ||
-            historyItem.GetProperty("avoidedBytes").GetInt64() != content.Length ||
-            historyItem.GetProperty("finalizationDuplicateBytes").GetInt64() != content.Length ||
-            skippedHistory.GetProperty("matchedName").GetString() != filename ||
-            skippedHistory.GetProperty("avoidedBytes").GetInt64() != content.Length)
-        {
-            throw new InvalidOperationException(
-                "Transfer history did not retain media-expansion or duplicate details.");
-        }
+        Assert(recent.StatusCode == HttpStatusCode.Forbidden, "Remote receiver history was visible.");
+        SqliteProbe.AssertCondition(context.HistoryDatabase, $"""
+            EXISTS(SELECT 1 FROM sessions WHERE session_id='history-test'
+                AND selected_assets=1 AND expanded_files=3
+                AND selected_media_bytes={content.Length / 2}
+                AND additional_components_bytes={content.Length - content.Length / 2}
+                AND selected_media_files=1 AND additional_components_files=2
+                AND completion_status='cancelled' AND avoided_bytes={content.Length}
+                AND finalization_duplicate_bytes={content.Length})
+            AND EXISTS(SELECT 1 FROM session_files WHERE session_id='history-test'
+                AND file_id='history-skip' AND matched_name='{filename.Replace("'", "''")}'
+                AND avoided_bytes={content.Length})
+            """);
     }
 
     private static async Task<string> SeedPersistenceAsync(HarnessContext context)
@@ -1532,19 +1518,11 @@ internal static class TestHarness
         }
     }
 
-    private static async Task VerifyHistoryPersistenceAsync(HarnessContext context)
+    private static Task VerifyHistoryPersistenceAsync(HarnessContext context)
     {
-        using var http = CreateHttpClient(context);
-        using var response = await http.GetAsync("/transfer_history/recent");
-        string body = await response.Content.ReadAsStringAsync();
-        response.EnsureSuccessStatusCode();
-        using JsonDocument json = JsonDocument.Parse(body);
-        if (!json.RootElement.EnumerateArray().Any(
-                item => item.GetProperty("sessionId").GetString() == "history-test"))
-        {
-            throw new InvalidOperationException(
-                "Transfer history did not survive a server restart.");
-        }
+        SqliteProbe.AssertCondition(context.HistoryDatabase,
+            "EXISTS(SELECT 1 FROM sessions WHERE session_id='history-test')");
+        return Task.CompletedTask;
     }
 
     private static async Task<string> VerifyHttpsAsync(
@@ -1725,6 +1703,7 @@ internal static class TestHarness
         await VerifyPairingCannotTransferAsync(http);
         using HttpResponseMessage pending = await http.PostAsJsonAsync("/pair/request", new
         {
+            credentialVersion = 2,
             deviceId,
             deviceName = "Harness iPhone",
             credential
@@ -1738,18 +1717,15 @@ internal static class TestHarness
         string replacementCredential = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         using HttpResponseMessage replacementPending = await http.PostAsJsonAsync("/pair/request", new
         {
+            credentialVersion = 2,
             deviceId,
             deviceName = "Harness iPhone",
             credential = replacementCredential
         }, JsonOptions);
-        replacementPending.EnsureSuccessStatusCode();
-        using JsonDocument replacementPendingBody = JsonDocument.Parse(await replacementPending.Content.ReadAsStringAsync());
-        if (replacementPendingBody.RootElement.GetProperty("status").GetString() != "pending" ||
-            replacementPendingBody.RootElement.GetProperty("environment").GetString() != "test")
-            throw new InvalidOperationException("Replacement pairing request was not pending.");
-        credential = replacementCredential;
-
-        await pipe.SendAcknowledgedCommandAsync("approve_device", deviceId);
+        if (replacementPending.StatusCode != HttpStatusCode.Forbidden)
+            throw new InvalidOperationException("Concurrent credential replacement accepted.");
+        await pipe.SendAcknowledgedCommandAsync("approve_device",
+            pendingBody.RootElement.GetProperty("requestId").GetString()!);
         using HttpResponseMessage status = await http.PostAsJsonAsync("/pair/status", new { deviceId, credential }, JsonOptions);
         status.EnsureSuccessStatusCode();
         using JsonDocument statusBody = JsonDocument.Parse(await status.Content.ReadAsStringAsync());
@@ -1785,10 +1761,12 @@ internal static class TestHarness
         string deniedCredential = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
         using var denialRequest = await http.PostAsJsonAsync("/pair/request", new
         {
+            credentialVersion = 2,
             deviceId = deniedId, deviceName = "Denied test client", credential = deniedCredential
         });
         denialRequest.EnsureSuccessStatusCode();
-        await pipe.SendAcknowledgedCommandAsync("deny_device", deniedId);
+        using var denial = JsonDocument.Parse(await denialRequest.Content.ReadAsStringAsync());
+        await pipe.SendAcknowledgedCommandAsync("deny_device", denial.RootElement.GetProperty("requestId").GetString()!);
         await VerifyPairingCannotTransferAsync(http);
         using var deniedClient = new HttpClient { BaseAddress = http.BaseAddress };
         deniedClient.DefaultRequestHeaders.Add("X-Upload-Token", deniedCredential);
@@ -1878,13 +1856,13 @@ internal static class TestHarness
         using var retry = await OwnershipChunkAsync(http, approvedCredential, a + "-0", "owner-a.bin", 1, "a");
         if (retry.IsSuccessStatusCode) throw new InvalidOperationException("Cancelled A still accepted data.");
 
-        int before = Directory.GetFiles(context.UploadDirectory, ".lmt-upload-*.tmp").Length;
+        int before = Directory.GetFiles(Path.Combine(context.UploadDirectory, "Local Media Transfer Data", "staging"), ".lmt-upload-*.tmp").Length;
         for (int i = 0; i < 12; ++i) {
             using var invalid = await OwnershipChunkAsync(http, context.Token,
                 "ios-1785139292003-" + i, "malformed.bin", 0, "!not-base64!", true);
             if (invalid.IsSuccessStatusCode) throw new InvalidOperationException("Malformed Base64 was accepted.");
         }
-        if (Directory.GetFiles(context.UploadDirectory, ".lmt-upload-*.tmp").Length != before)
+        if (Directory.GetFiles(Path.Combine(context.UploadDirectory, "Local Media Transfer Data", "staging"), ".lmt-upload-*.tmp").Length != before)
             throw new InvalidOperationException("Malformed first chunks allocated temporary storage.");
     }
 
@@ -2099,6 +2077,19 @@ internal static class TestHarness
         approvedB.EnsureSuccessStatusCode();
         using var grantBodyB = JsonDocument.Parse(await approvedB.Content.ReadAsStringAsync());
         string grantB = grantBodyB.RootElement.GetProperty("token").GetString()!;
+        async Task<HttpStatusCode> PostTelemetryAsync(string session)
+        {
+            using var report = new HttpRequestMessage(HttpMethod.Post, "/client_metrics")
+            { Content = JsonContent.Create(new { sessionId = session, bytesPerSecond = 1 }) };
+            report.Headers.Add("X-Transfer-Id", transferId);
+            report.Headers.Add("X-Upload-Token", grant);
+            using var result = await http.SendAsync(report);
+            return result.StatusCode;
+        }
+        Assert(await PostTelemetryAsync("win-" + transferId) == HttpStatusCode.Accepted,
+            "Approved Windows telemetry was rejected.");
+        Assert(await PostTelemetryAsync(sessionB) == HttpStatusCode.Forbidden,
+            "Telemetry grant was accepted for another session.");
         using var startA = await OwnershipChunkAsync(http, grant, fileId, "native-harness.bin", 0, "a",
             transferId: transferId, totalSize: 3);
         using var startB = await OwnershipChunkAsync(http, grantB, fileB, "grant-b.bin", 0, contentB[..16],
@@ -2533,15 +2524,9 @@ internal static class TestHarness
         }
 
         using var delete = await http.DeleteAsync("/transfer_history");
-        delete.EnsureSuccessStatusCode();
-
-        using var response = await http.GetAsync("/transfer_history/recent");
-        response.EnsureSuccessStatusCode();
-        using JsonDocument json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        if (json.RootElement.GetArrayLength() != 0)
-        {
-            throw new InvalidOperationException("Transfer history DELETE did not clear persisted sessions.");
-        }
+        Assert(delete.StatusCode == HttpStatusCode.Forbidden, "Remote history deletion was allowed.");
+        await pipe.SendAcknowledgedCommandAsync("clear_transfer_history", "");
+        SqliteProbe.AssertCondition(context.HistoryDatabase, "NOT EXISTS(SELECT 1 FROM sessions)");
     }
 
     private static async Task VerifyPreflightFirstFaultAsync(HarnessContext context)
@@ -2600,12 +2585,9 @@ internal static class TestHarness
                         savedName = "partial.bin", size = 1, outcome = "uploaded" } } }, JsonOptions);
             Assert(failed.StatusCode == HttpStatusCode.InternalServerError,
                 "Failed history file insert did not return HTTP 500.");
-            using var recent = await http.GetAsync("/transfer_history/recent");
-            recent.EnsureSuccessStatusCode();
-            string body = await recent.Content.ReadAsStringAsync();
-            Assert(body.Contains("history-failure-seed", StringComparison.Ordinal) &&
-                !body.Contains("history-failure-partial", StringComparison.Ordinal),
-                "History file insert failure persisted a partial session.");
+            SqliteProbe.AssertCondition(context.HistoryDatabase,
+                "EXISTS(SELECT 1 FROM sessions WHERE session_id='history-failure-seed') AND " +
+                "NOT EXISTS(SELECT 1 FROM sessions WHERE session_id='history-failure-partial')");
         }
         finally { SqliteProbe.Execute(context.HistoryDatabase, "DROP TRIGGER fail_history_file;"); }
 
@@ -2615,8 +2597,8 @@ internal static class TestHarness
         try
         {
             using var failed = await http.DeleteAsync("/transfer_history");
-            Assert(failed.StatusCode == HttpStatusCode.InternalServerError,
-                "Failed history clear did not return HTTP 500.");
+            Assert(failed.StatusCode == HttpStatusCode.Forbidden,
+                "Remote history deletion reached local storage.");
             bool acknowledgedFailure = false;
             try { await pipe.SendAcknowledgedCommandAsync("clear_transfer_history", ""); }
             catch (InvalidOperationException error) {
@@ -3576,6 +3558,12 @@ internal static class SqliteProbe
 
     [DllImport("winsqlite3.dll", EntryPoint = "sqlite3_close")]
     private static extern int Close(nint database);
+
+    public static void AssertCondition(string path, string expression)
+    {
+        Execute(path, "CREATE TEMP TABLE assertion(value INTEGER NOT NULL CHECK(value=1));" +
+            "INSERT INTO assertion VALUES((" + expression + "));");
+    }
 
     public static void Execute(string path, string sql)
     {

@@ -1007,6 +1007,45 @@ describe('UploadManager Integration', () => {
     expect(nativeCapabilities.cancel).toHaveBeenCalledWith(sessionRef);
   });
 
+  it.each([
+    { failFirst: false, failAll: false, uploads: 1, saved: 1, skipped: 1, failed: 0 },
+    { failFirst: true, failAll: false, uploads: 2, saved: 1, skipped: 0, failed: 1 },
+    { failFirst: true, failAll: true, uploads: 2, saved: 0, skipped: 0, failed: 2 },
+  ])('settles equal outgoing copies after a receiver response: %j', async scenario => {
+    const assets = [1, 2].map(i => ({
+      id: 'copy-' + i, uri: 'ph://copy-' + i, type: 'photo' as const,
+      modificationTime: 0, width: 1, height: 1, filename: 'copy-' + i + '.jpg',
+    }));
+    (nativeCapabilities as NativeCapabilitiesHarness).available = true;
+    (nativeCapabilities as NativeCapabilitiesHarness).prepareAssetWindow =
+      jest.fn().mockResolvedValue(assets.map((asset, i) => ({
+        fileRef: i + 1, status: 'ready', localUri: 'file:///' + asset.filename,
+        sizeBytes: 123, transferFilename: asset.filename, temporary: true,
+      })));
+    (api.preflightCheck as jest.Mock).mockImplementation(async files => ({
+      files: files.map((file: { id: string }) => ({ id: file.id, action: 'upload' })),
+    }));
+    nativeCapabilities.hashPreparedFiles = jest.fn().mockImplementation(async (_session, requests) =>
+      requests.map((r: { variantId: string }) => ({
+        variantId: r.variantId, status: 'success', sha256: 'a'.repeat(64), bytesRead: 123,
+      })));
+    const upload = nativeCapabilities.uploadFile as jest.Mock;
+    upload.mockResolvedValue({ status: 'success', savedFilename: 'renamed (2).jpg', bytesSent: 123, retryCount: 0 });
+    if (scenario.failAll) upload.mockRejectedValue(new Error('disk full'));
+    else if (scenario.failFirst) upload.mockRejectedValueOnce(new Error('file could not be saved'));
+    const complete = jest.fn();
+    const status = jest.fn();
+    await manager.uploadFilesConcurrent(assets, { onProgress: jest.fn(), onError: jest.fn(),
+      onComplete: complete, onFileStatusChange: status });
+    expect(upload).toHaveBeenCalledTimes(scenario.uploads);
+    expect(complete).toHaveBeenCalledWith(expect.objectContaining({
+      uploadedFiles: scenario.saved, skippedFiles: scenario.skipped, failedFiles: scenario.failed,
+    }));
+    if (scenario.skipped) expect(status).toHaveBeenCalledWith(expect.objectContaining({
+      status: 'skipped', savedFilename: 'renamed (2).jpg',
+    }));
+  });
+
   it('releases a temporary native rendition after a non-fatal upload failure', async () => {
     const asset = {
       id: 'temporary-native-failure',
@@ -1967,7 +2006,7 @@ describe('runDuplicatePreflight', () => {
     expect(preflightResults.get('asset-1')).toBe('upload');
   });
 
-  it('skips later outgoing files with identical hashes even when names differ', async () => {
+  it('defers outgoing skips until the receiver confirms a saved name', async () => {
     const fileInfos = [makePreparedFile(1), makePreparedFile(2)];
     (nativeCapabilities as NativeCapabilitiesHarness).available = true;
     (api.preflightCheck as jest.Mock).mockResolvedValue({
@@ -1991,8 +2030,8 @@ describe('runDuplicatePreflight', () => {
     });
 
     expect(result.preflightResults.get('asset-1')).toBe('upload');
-    expect(result.preflightResults.get('asset-2')).toBe('skip');
-    expect(result.matchedFilenames.get('asset-2')).toBe('asset-1.jpg');
+    expect(result.preflightResults.get('asset-2')).toBe('upload');
+    expect(result.matchedFilenames.has('asset-2')).toBe(false);
     expect(result.duplicateSources.get('asset-2')).toBe('outgoing-selection');
     expect(api.preflightVerify).not.toHaveBeenCalled();
     expect(result.metrics).toEqual(expect.objectContaining({
@@ -2004,10 +2043,10 @@ describe('runDuplicatePreflight', () => {
       hashedFiles: 2,
       hashAttemptCount: 2,
       hashedBytes: 246,
-      hashedThenUploadedFiles: 1,
-      hashedThenUploadedBytes: 123,
-      outgoingSkippedFiles: 1,
-      outgoingSkippedBytes: 123,
+      hashedThenUploadedFiles: 2,
+      hashedThenUploadedBytes: 246,
+      outgoingSkippedFiles: 0,
+      outgoingSkippedBytes: 0,
       metadataRequestCount: 1,
       verificationRequestCount: 0,
       totalHashWorkerDurationMs: 14,
@@ -2069,8 +2108,8 @@ describe('runDuplicatePreflight', () => {
       outgoingHashes,
     });
 
-    expect(result.preflightResults.get('asset-2')).toBe('skip');
-    expect(result.matchedFilenames.get('asset-2')).toBe('asset-1.jpg');
+    expect(result.preflightResults.get('asset-2')).toBe('upload');
+    expect(result.matchedFilenames.has('asset-2')).toBe(false);
     expect(result.duplicateSources.get('asset-2')).toBe('outgoing-selection');
   });
 

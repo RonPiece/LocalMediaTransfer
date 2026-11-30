@@ -273,6 +273,10 @@ private:
     void refreshDuplicateInventoryIfDue();
     
     std::string m_uploadDir;
+    std::string m_stagingDir;
+#ifdef _WIN32
+    std::vector<std::shared_ptr<void>> m_directoryGuards;
+#endif
     std::unordered_map<std::string, FileHandle> m_handles;
     std::unordered_map<std::string, std::shared_ptr<FinalizationState>> m_sessions;
     std::deque<std::string> m_completedSessionOrder;

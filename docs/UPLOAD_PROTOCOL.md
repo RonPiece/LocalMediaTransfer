@@ -55,10 +55,11 @@ only pairing and validity verification, never uploads, history, or settings.
 The approved iOS device credential authorizes subsequent requests. Expo Go HTTP
 connections using a pairing capability also require approval.
 
-The browser's single-use bootstrap exchange remains unchanged and obtains the
-receiver session credential. Explicit headless/API use of that privileged
-credential remains supported. Never publish it in a pairing QR or manual-token
-display. Update the receiver and GUI together and rescan old pairing codes.
+The browser exchanges its single-use bootstrap for a separate, expiring browser credential.
+Senders may POST their own session summary. The receiver binds the summary ID to the
+authenticated sender on first submission. Receiver-wide history reads and deletion are
+available through the local Windows control pipe; HTTP GET of recent history and HTTP
+DELETE of history return 403.
 
 ## Admission, cleanup, and storage completion
 
@@ -69,11 +70,11 @@ independent of client UI limits. A file awaiting finalization or failed-file
 deletion still consumes its reservation. Completion, successful cleanup, or
 cancellation releases it; failed deletion is retried without releasing it early.
 
-Idle uploads expire after 30 minutes, checked every 30 seconds. New temporary
-files use exclusively created random `.lmt-upload-<64 hex>.tmp` names. Recovery
-recognizes that namespace and the previous native-client naming contracts; it
-does not delete arbitrary `.tmp` files. Browser uploads use the same owned
-temporary namespace. Invalid first-chunk Base64 is rejected before allocation.
+Idle uploads expire after 30 minutes, checked every 30 seconds. Uploads use exclusively
+created random `.lmt-upload-<64 hex>.tmp` files under
+`Local Media Transfer Data/staging` on the destination volume. Startup recovers abandoned
+files only there. Files at the root of the upload folder, including temporary-looking
+files from earlier releases, are preserved. Invalid first-chunk Base64 is rejected before allocation.
 
 Chunk handlers accept at most 64 MiB decoded data. Multipart files are capped
 at 100 MiB. Handler body checks do not constitute a pre-buffering HTTP parser

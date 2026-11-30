@@ -98,9 +98,20 @@ window.DuplicatePreflight = {
             body: JSON.stringify({ files })
         });
         if (!response.ok) {
-            throw new Error(`Duplicate check failed (${response.status})`);
+            const error = new Error(`Duplicate check failed (${response.status})`);
+            error.status = response.status;
+            throw error;
         }
         return response.json();
+    },
+
+    async postBatches(url, files) {
+        const results = [];
+        for (let start = 0; start < files.length; start += 100) {
+            const response = await this.post(url, files.slice(start, start + 100));
+            results.push(...(response.files || []));
+        }
+        return { files: results };
     },
 
     async run(fileQueue, progressTracker, manager = null) {
@@ -109,7 +120,7 @@ window.DuplicatePreflight = {
             return { skippedFiles: 0, skippedBytes: 0 };
         }
 
-        const initial = await this.post(
+        const initial = await this.postBatches(
             this.PRECHECK_URL,
             pending.map(file => ({
                 id: file.id,
@@ -171,7 +182,7 @@ window.DuplicatePreflight = {
             return { skippedFiles: 0, skippedBytes: 0 };
         }
 
-        const verified = await this.post(this.VERIFY_URL, verifiedFiles);
+        const verified = await this.postBatches(this.VERIFY_URL, verifiedFiles);
         const resultById = new Map(
             (verified.files || []).map(item => [item.id, item]));
         let skippedFiles = 0;

@@ -6,6 +6,7 @@
 
 #include "io/FileWriter.hpp"
 #include "io/HashEngine.hpp"
+#include "config/StoragePaths.hpp"
 
 #include <spdlog/spdlog.h>
 
@@ -96,11 +97,7 @@ bool isSafeFileId(const std::string& fileId) {
 
 bool isManagedTempFile(const fs::path& path) {
     const std::string name = path.filename().u8string();
-    // Startup cleanup is deliberately limited to the iOS session naming
-    // contract. A generic ".<safe text>.tmp" rule could delete an unrelated
-    // user file placed in the selected destination.
-    static const std::regex managedTempPattern(
-        R"(^\.(lmt-upload-[a-f0-9]{64}|ios-[0-9]{10,20}-[0-9]+|win-[a-f0-9]{32}-[A-Za-z0-9._-]+)\.tmp$)");
+    static const std::regex managedTempPattern(R"(^\.lmt-upload-[a-f0-9]{64}\.tmp$)");
     return std::regex_match(name, managedTempPattern);
 }
 
@@ -339,15 +336,38 @@ FileWriter::FileWriter(
     , m_limits(std::move(limits))
 {
     fs::create_directories(m_uploadDir);
+    auto directory = fs::canonical(fs::u8path(m_uploadDir));
+    for (const char* component : {lmt::StoragePaths::MetadataDirectoryName, "staging"}) {
+        directory /= component;
+        fs::create_directory(directory);
+#ifdef _WIN32
+        // Pin each directory entry against replacement while paths beneath it are in use.
+        HANDLE raw = CreateFileW(directory.c_str(), FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (raw == INVALID_HANDLE_VALUE) throw std::runtime_error("Cannot open upload staging directory");
+        std::shared_ptr<void> guard(raw, [](void* h) { CloseHandle(h); });
+        BY_HANDLE_FILE_INFORMATION info{};
+        if (!GetFileInformationByHandle(raw, &info) ||
+            !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
+            (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))
+            throw std::runtime_error("Unsafe upload staging directory");
+        m_directoryGuards.push_back(std::move(guard));
+#else
+        if (!fs::is_directory(fs::symlink_status(directory)))
+            throw std::runtime_error("Unsafe upload staging directory");
+#endif
+    }
+    m_stagingDir = directory.u8string();
     size_t removedOrphanCount = 0;
     std::error_code directoryError;
     for (const auto& entry :
-         fs::directory_iterator(fs::u8path(m_uploadDir), directoryError)) {
+         fs::directory_iterator(directory, directoryError)) {
         if (directoryError) {
             break;
         }
         std::error_code typeError;
-        if (!entry.is_regular_file(typeError) || typeError ||
+        if (!fs::is_regular_file(entry.symlink_status(typeError)) || typeError ||
             !isManagedTempFile(entry.path())) {
             continue;
         }
@@ -584,7 +604,7 @@ bool FileWriter::initFile(const std::string& fileId,
     temporaryName << ".lmt-upload-" << std::hex << std::setfill('0');
     for (auto value : random) temporaryName << std::setw(2) << static_cast<unsigned>(value);
     temporaryName << ".tmp";
-    handle.tempPath = (fs::u8path(m_uploadDir) / temporaryName.str()).u8string();
+    handle.tempPath = (fs::u8path(m_stagingDir) / temporaryName.str()).u8string();
     handle.finalization->temporaryPath = handle.tempPath;
     handle.finalization->lastActivity = m_limits.now();
     
@@ -1159,114 +1179,37 @@ FileFinalizeResult FileWriter::finalizeFileResult(
         finalName = makeFinalFilename(localHandle.originalName);
         fs::path finalPath = fs::u8path(m_uploadDir) / fs::u8path(finalName);
 
-        if (fs::exists(finalPath)) {
-            const std::string existingHash =
-                localHandle.skipExactDuplicates
-                    ? HashEngine::computeFileHash(finalPath.u8string())
-                    : std::string{};
-            if (localHandle.skipExactDuplicates &&
-                !existingHash.empty() &&
-                existingHash == fullHash) {
-                std::error_code removeError;
-                fs::remove(fs::u8path(localHandle.tempPath), removeError);
-                if (removeError) {
-                    spdlog::error(
-                        "Failed to remove duplicate temporary file: {}",
-                        removeError.message());
-                    failFinalization();
-                    return {};
-                }
-                disposition = FileFinalizeDisposition::Duplicate;
-            } else {
-                auto [isDuplicate, duplicateName] =
-                    localHandle.skipExactDuplicates
-                        ? findVerifiedDuplicate(fullHash)
-                        : std::pair<bool, std::string>{false, ""};
-                if (isDuplicate) {
-                    finalName = duplicateName;
-                    std::error_code removeError;
-                    fs::remove(fs::u8path(localHandle.tempPath), removeError);
-                    if (removeError) {
-                        spdlog::error(
-                            "Failed to remove duplicate temporary file: {}",
-                            removeError.message());
-                        failFinalization();
-                        return {};
-                    }
-                    disposition = FileFinalizeDisposition::Duplicate;
-                } else if (
-                    m_filenameConflictPolicy ==
-                    lmt::FilenameConflictPolicy::KeepBoth) {
-                    finalName = makeNumberedFilename(finalName);
-                    if (finalName.empty()) {
-                        spdlog::error(
-                            "Unable to allocate a numbered filename for {}",
-                            localHandle.originalName);
-                        failFinalization();
-                        return {};
-                    }
-
-                    finalPath =
-                        fs::u8path(m_uploadDir) / fs::u8path(finalName);
-                    std::error_code renameError;
-                    publishTemporary(
-                        fs::u8path(localHandle.tempPath),
-                        finalPath,
-                        renameError, storageFault("publish"));
-                    if (renameError) {
-                        spdlog::error(
-                            "Failed to rename conflicting file: {}",
-                            renameError.message());
-                        failFinalization();
-                        return {};
-                    }
-                    disposition = FileFinalizeDisposition::Saved;
-                } else {
-                    std::error_code removeError;
-                    fs::remove(fs::u8path(localHandle.tempPath), removeError);
-                    if (removeError) {
-                        spdlog::warn(
-                            "Failed to remove conflicting temporary file: {}",
-                            removeError.message());
-                        failFinalization();
-                        return {};
-                    }
-                    disposition = FileFinalizeDisposition::NameConflict;
-                }
+        const bool occupied = fs::exists(finalPath);
+        bool duplicate = false;
+        if (localHandle.skipExactDuplicates) {
+            duplicate = occupied && HashEngine::computeFileHash(finalPath.u8string()) == fullHash;
+            if (!duplicate) {
+                const auto match = findVerifiedDuplicate(fullHash);
+                duplicate = match.first;
+                if (duplicate) finalName = match.second;
             }
+        }
+        const bool reject = occupied && m_filenameConflictPolicy == lmt::FilenameConflictPolicy::Reject;
+        std::error_code storageError;
+        if (duplicate || reject) {
+            fs::remove(fs::u8path(localHandle.tempPath), storageError);
+            disposition = duplicate ? FileFinalizeDisposition::Duplicate : FileFinalizeDisposition::NameConflict;
         } else {
-            auto [isDuplicate, duplicateName] =
-                localHandle.skipExactDuplicates
-                    ? findVerifiedDuplicate(fullHash)
-                    : std::pair<bool, std::string>{false, ""};
-            if (isDuplicate) {
-                finalName = duplicateName;
-                std::error_code removeError;
-                fs::remove(fs::u8path(localHandle.tempPath), removeError);
-                if (removeError) {
-                    spdlog::error(
-                        "Failed to remove duplicate temporary file: {}",
-                        removeError.message());
+            if (occupied) {
+                finalName = makeNumberedFilename(finalName);
+                if (finalName.empty()) {
                     failFinalization();
                     return {};
                 }
-                disposition = FileFinalizeDisposition::Duplicate;
-            } else {
-                std::error_code renameError;
-                publishTemporary(
-                    fs::u8path(localHandle.tempPath),
-                    finalPath,
-                    renameError, storageFault("publish"));
-
-                if (renameError) {
-                    spdlog::error(
-                        "Failed to rename temp file: {}",
-                        renameError.message());
-                    failFinalization();
-                    return {};
-                }
-                disposition = FileFinalizeDisposition::Saved;
+                finalPath = fs::u8path(m_uploadDir) / fs::u8path(finalName);
             }
+            publishTemporary(fs::u8path(localHandle.tempPath), finalPath, storageError, storageFault("publish"));
+            disposition = FileFinalizeDisposition::Saved;
+        }
+        if (storageError) {
+            spdlog::error("Unable to finish staged upload: {}", storageError.message());
+            failFinalization();
+            return {};
         }
 
         if (disposition == FileFinalizeDisposition::Saved ||

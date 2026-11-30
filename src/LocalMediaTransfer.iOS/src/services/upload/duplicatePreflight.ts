@@ -1,3 +1,4 @@
+import { emptyPreflightMetrics } from '../diagnostics/DiagnosticAggregation';
 import { isUnauthorizedError } from '@/api/errors';
 import { api } from '@/api/ApiClient';
 import { PreflightAction } from '@/api/types';
@@ -63,38 +64,8 @@ export async function runDuplicatePreflightWindow({
   const actuallyHashedIds = new Set<string>();
   let failureCount = 0;
   const metrics: DuplicatePreflightMetrics = {
+    ...emptyPreflightMetrics(),
     componentsConsidered: fileInfos.length,
-    bypassedFiles: 0,
-    metadataUploadFiles: 0,
-    metadataFallbackFiles: 0,
-    receiverCandidateFiles: 0,
-    localCandidateFiles: 0,
-    hashCandidateFiles: 0,
-    hashedFiles: 0,
-    hashAttemptCount: 0,
-    hashCacheHits: 0,
-    hashFailureFiles: 0,
-    hashedBytes: 0,
-    hashedThenUploadedFiles: 0,
-    hashedThenUploadedBytes: 0,
-    receiverSkippedFiles: 0,
-    receiverSkippedBytes: 0,
-    outgoingSkippedFiles: 0,
-    outgoingSkippedBytes: 0,
-    metadataRequestCount: 0,
-    metadataFailureCount: 0,
-    verificationRequestCount: 0,
-    verificationFailureCount: 0,
-    verificationInconclusiveFiles: 0,
-    metadataDurationMs: 0,
-    hashingDurationMs: 0,
-    verificationDurationMs: 0,
-    candidateResolutionDurationMs: 0,
-    totalHashWorkerDurationMs: 0,
-    longestHashDurationMs: 0,
-    largestHashedFileBytes: 0,
-    nonCandidateFilesBlockedByHash: 0,
-    nonCandidateBytesBlockedByHash: 0,
     preparedBytesHeldDuringPreflight: fileInfos.reduce((total, file) => total + file.size, 0),
     temporaryBytesHeldDuringPreflight: fileInfos.reduce(
       (total, file) => total + (file.temporary ? file.size : 0),
@@ -123,19 +94,13 @@ export async function runDuplicatePreflightWindow({
   const captureOutcomeMetrics = () => {
     for (const file of fileInfos) {
       const action = preflightResults.get(file.variantId) ?? 'upload';
-      const source = duplicateSources.get(file.variantId);
       if (computedHashes.has(file.variantId) && action === 'upload') {
         metrics.hashedThenUploadedFiles += 1;
         metrics.hashedThenUploadedBytes += file.size;
       }
       if (action !== 'skip') continue;
-      if (source === 'outgoing-selection') {
-        metrics.outgoingSkippedFiles += 1;
-        metrics.outgoingSkippedBytes += file.size;
-      } else {
-        metrics.receiverSkippedFiles += 1;
-        metrics.receiverSkippedBytes += file.size;
-      }
+      metrics.receiverSkippedFiles += 1;
+      metrics.receiverSkippedBytes += file.size;
     }
   };
   const receiverCandidateIds = new Set<string>();
@@ -408,8 +373,7 @@ export async function runDuplicatePreflightWindow({
     }
     if (earlier) {
       for (const file of group) {
-        preflightResults.set(file.variantId, 'skip');
-        matchedFilenames.set(file.variantId, earlier.transferFilename);
+        preflightResults.set(file.variantId, 'upload');
         duplicateSources.set(file.variantId, 'outgoing-selection');
       }
       continue;
@@ -417,8 +381,7 @@ export async function runDuplicatePreflightWindow({
     const [canonical, ...duplicates] = group;
     outgoingHashes.set(hash, { transferFilename: canonical.transferFilename });
     for (const file of duplicates) {
-      preflightResults.set(file.variantId, 'skip');
-      matchedFilenames.set(file.variantId, canonical.transferFilename);
+      preflightResults.set(file.variantId, 'upload');
       duplicateSources.set(file.variantId, 'outgoing-selection');
     }
   }

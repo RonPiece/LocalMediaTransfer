@@ -54,6 +54,7 @@ static async Task NativeTelemetryLifecycle()
     var firstSpeed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     using var client = new HttpClient(new CallbackHandler(request =>
     {
+        Assert(request.Headers.GetValues("X-Transfer-Id").Single() == "session", "Telemetry omitted its transfer ID.");
         string body = request.Content!.ReadAsStringAsync().GetAwaiter().GetResult();
         requests.Add((request.RequestUri!.AbsolutePath, body,
             request.Headers.GetValues("X-Upload-Token").Single()));
@@ -61,15 +62,15 @@ static async Task NativeTelemetryLifecycle()
             body.Contains("12500000", StringComparison.Ordinal)) firstSpeed.TrySetResult();
         return new HttpResponseMessage(HttpStatusCode.Accepted);
     })) { BaseAddress = new Uri("https://127.0.0.1:8443") };
-    var telemetry = new NativeTransferTelemetry(client, "trusted-device", "win-session");
+    var telemetry = new NativeTransferTelemetry(client, new TransferApproval("session", "transfer-grant"), "win-session");
     await telemetry.StartAsync();
     telemetry.RecordCurrentMediaRate(12.5);
     await firstSpeed.Task.WaitAsync(TimeSpan.FromSeconds(2));
     await telemetry.FinishAsync("transfer_completed");
 
     Assert(requests.Count >= 4, "Telemetry omitted a lifecycle or speed message.");
-    Assert(requests.All(request => request.Credential == "trusted-device"),
-        "Telemetry did not use the existing trusted-device credential.");
+    Assert(requests.All(request => request.Credential == "transfer-grant"),
+        "Telemetry did not use the approved transfer grant.");
     Assert(requests[0].Path == "/client_log" &&
         requests[0].Body.Contains("transfer_started", StringComparison.Ordinal),
         "Telemetry did not begin the receiver session.");

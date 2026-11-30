@@ -57,7 +57,7 @@ public sealed class NativeTransferClient
         TransferApproval approval = await NativeTransferAuthorization.RequestApprovalAsync(
             client, receiver,
             clientSessionId, sources, skipExactDuplicates, cancellationToken);
-        var telemetry = new NativeTransferTelemetry(client, receiver.Credential, clientSessionId);
+        var telemetry = new NativeTransferTelemetry(client, approval, clientSessionId);
         await telemetry.StartAsync();
         var results = new ConcurrentDictionary<string, TransferFileResult>();
         long planned = sources.Sum(file => file.SizeBytes);

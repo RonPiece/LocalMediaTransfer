@@ -25,7 +25,8 @@ The installed iOS app is responsible for:
 - media selection and upload progress;
 - original/current Photos resource expansion and candidate-only SHA-256;
 - native raw file uploads in bounded chunks;
-- trusted reconnect using a Keychain-stored device credential.
+- trusted reconnect using a receiver-specific Keychain credential. Update the receiver
+  and iPhone together and pair again after upgrading from shared credentials.
 
 The Base64 compatibility path remains available for Expo Go, but the installed
 TEST development client is the physical-iPhone development path because Expo Go

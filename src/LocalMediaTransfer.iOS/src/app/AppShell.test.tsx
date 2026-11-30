@@ -62,6 +62,8 @@ jest.mock('expo-secure-store', () => ({
 }));
 
 jest.mock('expo-crypto', () => ({
+  CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+  digestStringAsync: async (_algorithm: string, value: string) => require('crypto').createHash('sha256').update(value).digest('hex'),
   getRandomBytesAsync: jest.fn().mockResolvedValue(new Uint8Array(32).fill(7)),
 }));
 

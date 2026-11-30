@@ -31,7 +31,9 @@ only when the user follows a link.
 
 - Uploaded files remain until the user deletes them.
 - Transfer history retains the latest configured sessions and can be cleared
-  from Settings.
+  from Settings on the receiving PC. Only the local Windows interface can read
+  or clear receiver-wide history. The iPhone shows its own submitted sessions
+  for the current connection and discards that view on disconnect.
 - Uninstall removes program files and preserves uploaded media and per-user
   LocalAppData. After closing the app, a user may separately remove their own
   `%LOCALAPPDATA%\LocalMediaTransfer` folder to erase local settings, saved

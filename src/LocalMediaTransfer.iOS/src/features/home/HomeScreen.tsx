@@ -133,14 +133,14 @@ export default function HomeScreen({
           )}
 
           <View className="flex-row items-center justify-between mb-2 px-1">
-            <Text className="text-[20px] font-bold text-on-surface dark:text-on-surface-dark">Recent Receiver Activity</Text>
+            <Text className="text-[20px] font-bold text-on-surface dark:text-on-surface-dark">Recent Transfers from This Phone</Text>
             <TouchableOpacity accessibilityRole="button" onPress={onOpenHistory} disabled={!isConnected} style={{ opacity: interactionAppearance('row', { disabled: !isConnected }).opacity }}>
               <Text className="text-primary dark:text-primary-dark text-[15px]">View All</Text>
             </TouchableOpacity>
           </View>
           <View className="rounded-[20px] bg-surface dark:bg-surface-dark border border-border dark:border-border-dark overflow-hidden">
             {!isConnected ? (
-              <Text className="px-4 py-5 text-[13px] text-on-surface-variant dark:text-on-surface-variant-dark text-center">Connect to view receiver history.</Text>
+              <Text className="px-4 py-5 text-[13px] text-on-surface-variant dark:text-on-surface-variant-dark text-center">Connect and send media to see your results.</Text>
             ) : historyLoading && history.length === 0 ? (
               <Text className="px-4 py-5 text-[13px] text-on-surface-variant dark:text-on-surface-variant-dark text-center">Loading recent activity…</Text>
             ) : history.length === 0 ? (

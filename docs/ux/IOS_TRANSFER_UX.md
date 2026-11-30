@@ -19,7 +19,7 @@ in [Shared Transfer Behavior](SHARED_TRANSFER_BEHAVIOR.md).
   completed summary remains on Transfers until Done or another tab clears the
   finished session.
 - Home owns receiver/security status, the primary Choose Media action,
-  and at most two tappable receiver-history rows. It does not duplicate a
+  and at most two tappable rows from this phone’s current connection. It does not duplicate a
   readiness card because selection and transfer occur in protected flows.
   History and Settings are dedicated screens rather than dashboard modals.
 - Appearance follows the operating-system light/dark setting. Semantic
@@ -172,10 +172,10 @@ and terminal files remain separate monotonic metrics.
   states. No per-file percentage is shown without item-level acknowledged
   bytes.
 
-## Receiver history
+## Results on this iPhone
 
-- History is receiver-hosted, refreshes on tab focus and post-transfer, and is
-  cleared immediately from presentation on disconnect.
+- The iPhone shows up to 120 of its own submitted transfer results in memory.
+  Disconnecting, changing receiver credentials, or restarting the app clears these results.
 - Aggregates cover only returned recent sessions: sessions, uploaded files,
   duplicates skipped, and uploaded bytes.
 - Filters are All, Completed, Skipped, and Needs Attention. Mixed, fatal, and
@@ -193,8 +193,7 @@ and terminal files remain separate monotonic metrics.
   For receiver records created before explicit completion status existed, an
   expanded-file total greater than all terminal outcomes is presented as
   Canceled instead of Completed.
-- Clear All is confirmed and explicitly deletes history from the connected
-  receiver.
+- Clear All confirms before clearing the results and associated previews on this phone.
 
 ## Error presentation
 

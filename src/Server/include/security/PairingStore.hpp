@@ -25,7 +25,7 @@ public:
     void load();
     Status request(const std::string& id, const std::string& name,
                    const std::string& credential, const std::string& ip,
-                   bool autoApproveKnown);
+                   bool autoApproveKnown, std::string* requestId = nullptr);
     Status status(const std::string& id, const std::string& credential) const;
     bool validateCredential(const std::string& credential) const;
     std::optional<TrustedDevice> findDeviceByCredential(
@@ -34,14 +34,15 @@ public:
         const std::string& credentialHash, const std::string& ip,
         const std::string& clientType,
         const std::string& authorizationMode);
-    bool approve(const std::string& id);
-    bool deny(const std::string& id);
+    bool approve(const std::string& requestId);
+    bool deny(const std::string& requestId);
     bool revoke(const std::string& id);
     void revokeAll();
     std::string devicesJson() const;
 
 private:
     struct PendingDevice {
+        std::string requestId;
         std::string id;
         std::string name;
         std::string credentialHash;

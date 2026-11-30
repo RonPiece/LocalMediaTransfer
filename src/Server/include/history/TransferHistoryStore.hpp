@@ -11,7 +11,8 @@ public:
     ~TransferHistoryStore();
 
     void open(const std::string& dbPath);
-    void recordSession(const std::string& payloadJson, const std::string& clientIp);
+    void recordSession(const std::string& payloadJson, const std::string& clientIp,
+        const std::string& owner = "local");
     std::string recentSessionsJson(int limit = 200) const;
     void clear();
 

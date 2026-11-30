@@ -61,7 +61,7 @@ describe('HistoryScreen', () => {
     );
 
     expect(screen.getByText('Connect to view history')).toBeTruthy();
-    expect(screen.getByText(/stored by the receiver/)).toBeTruthy();
+    expect(screen.getByText(/this phone’s results/)).toBeTruthy();
     fireEvent.press(screen.getByText('Open Connect'));
     expect(onConnect).toHaveBeenCalled();
   });

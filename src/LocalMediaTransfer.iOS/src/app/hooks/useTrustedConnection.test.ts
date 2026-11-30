@@ -13,9 +13,12 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 
 jest.mock('expo-crypto', () => ({
   getRandomBytesAsync: jest.fn(),
+  CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+  digestStringAsync: async (_algorithm: string, value: string) => require('crypto').createHash('sha256').update(value).digest('hex'),
 }));
 
 jest.mock('expo-secure-store', () => ({
+  deleteItemAsync: jest.fn().mockResolvedValue(undefined),
   getItemAsync: jest.fn().mockResolvedValue(null),
   setItemAsync: jest.fn().mockResolvedValue(undefined),
 }));
@@ -63,7 +66,18 @@ describe('useTrustedConnection identity migration', () => {
       resetConnectionAttempt: jest.fn(),
     }));
 
-    const identity = await result.current.getDeviceIdentity();
+    const secrets = new Map<string, string>();
+    jest.mocked(SecureStore.getItemAsync).mockImplementation(async key => secrets.get(key) ?? null);
+    jest.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => { secrets.set(key, value); });
+    let byte = 0;
+    (Crypto.getRandomBytesAsync as jest.Mock).mockImplementation(async length => new Uint8Array(length).fill(++byte));
+    const a = { serverId: 'A', certificateFingerprint: 'ab'.repeat(32) };
+    const b = { serverId: 'B', certificateFingerprint: 'cd'.repeat(32) };
+    const identity = await result.current.getDeviceIdentity(a);
+    expect((await result.current.getDeviceIdentity(b)).credential).not.toBe(identity.credential);
+    expect((await result.current.getDeviceIdentity(a)).credential).toBe(identity.credential);
+    expect((await result.current.getDeviceIdentity()).credential)
+      .not.toBe((await result.current.getDeviceIdentity()).credential);
 
     expect(identity.deviceId).toHaveLength(32);
     expect(identity.credential).toHaveLength(64);

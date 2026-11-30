@@ -278,7 +278,7 @@
             });
         },
 
-        showUploadCompleteModal(processedCount, skippedCount = 0, totalDurationMs = null) {
+        showUploadCompleteModal(processedCount, skippedCount = 0, totalDurationMs = null, failedCount = 0) {
             const uploadedCount = Math.max(0, processedCount - skippedCount);
             const durationSeconds = Number.isFinite(totalDurationMs)
                 ? Math.max(0, totalDurationMs / 1000)
@@ -286,9 +286,10 @@
 
             this.showDialog({
                 id: 'uploadCompleteModal',
-                title: t('modal.completeTitle', 'Transfer Complete'),
+                title: failedCount === 0 ? t('modal.completeTitle', 'Transfer Complete')
+                    : processedCount ? t('modal.partialTitle', 'Some files failed') : t('modal.failedTitle', 'Transfer failed'),
                 bodyBuilder(body) {
-                    appendText(body, 'div', '✓', 'lmt-complete-mark')
+                    appendText(body, 'div', failedCount ? '!' : '✓', 'lmt-complete-mark')
                         .setAttribute('aria-hidden', 'true');
                     appendText(
                         body,
@@ -305,6 +306,7 @@
                     list.className = 'lmt-summary-list';
                     appendSummaryRow(list, t('modal.uploaded', 'Uploaded'), String(uploadedCount));
                     appendSummaryRow(list, t('modal.alreadyExisted', 'Already existed'), String(skippedCount));
+                    appendSummaryRow(list, t('stats.failed', 'Failed'), String(failedCount));
                     if (durationSeconds !== null) {
                         appendSummaryRow(
                             list,

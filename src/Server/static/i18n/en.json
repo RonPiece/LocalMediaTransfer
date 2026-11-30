@@ -1,4 +1,7 @@
 {
+  "modal.queueLimit": "Select up to 1,000 files per transfer",
+  "modal.partialTitle": "Some files failed",
+  "modal.failedTitle": "Transfer failed",
   "app.title": "File Transfer Hub",
   "app.subtitle": "Upload photos, videos, and archives with ease",
   "upload.zoneAria": "Upload zone",

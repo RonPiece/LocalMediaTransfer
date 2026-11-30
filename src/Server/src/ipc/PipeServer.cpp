@@ -351,8 +351,7 @@ void PipeServer::sendTransferHistory(const std::string& sessionsJson) {
     for (auto& session : sessions) {
         if (session.is_object()) {
             // The WinUI activity page consumes session totals only. Per-file
-            // details can exceed the pipe's bounded frame after a large run
-            // and remain available through the authenticated HTTP history API.
+            // details can exceed the pipe's bounded frame after a large run.
             session.erase("files");
         }
     }

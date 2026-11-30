@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 
 import { api } from '@/api/ApiClient';
-import { connectionStorageKeys } from '@/config/storageKeys';
+import { connectionStorageKeys, receiverCredentialKey } from '@/config/storageKeys';
 import { MediaAsset } from '@/services/MediaScanner';
 import { nativeCapabilities } from '@/services/NativeCapabilities';
 import AppNavigator from './AppNavigator';
@@ -175,7 +175,7 @@ export default function AppShell() {
 
   const handleTrustedReconnect = React.useCallback(async () => {
     if (!savedReceiver || connectionAttemptRef.current) return;
-    const credential = await SecureStore.getItemAsync(connectionStorageKeys.deviceCredential()).catch(() => null);
+    const credential = await SecureStore.getItemAsync(await receiverCredentialKey(savedReceiver)).catch(() => null);
     if (!credential) {
       showAlertOnce('Pairing required', 'The approved-device credential is missing. Scan the Windows QR code again.');
       return;

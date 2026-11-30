@@ -9,6 +9,9 @@ not receive files into the browser.
 
 Protocol meaning remains in [Shared Transfer Behavior](SHARED_TRANSFER_BEHAVIOR.md).
 
+Browser queues allow up to 1,000 files. An oversized addition leaves the current queue intact.
+Duplicate preflight sends at most 100 files per request.
+
 ## Access and authentication
 
 - Open the uploader through the secure link or QR code shown by the Windows
