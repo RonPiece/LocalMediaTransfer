@@ -37,7 +37,7 @@ export const TransferFileItem = React.memo(function TransferFileItem({
           <Text className="text-on-surface dark:text-on-surface-dark text-sm" numberOfLines={showFullFilename ? undefined : 1}>
             {item.filename}
           </Text>
-          {item.mediaRole && item.mediaRole !== 'unknown' && (
+          {item.mediaRole && item.mediaRole !== 'unknown' && item.mediaRole !== 'document' && (
             <Text className="text-on-surface-variant dark:text-on-surface-variant-dark text-[11px] mt-0.5">
               {item.componentSemantics === 'optional' ? 'Additional' : 'Primary'} · {mediaVariantLabel(item.mediaRole)}
             </Text>

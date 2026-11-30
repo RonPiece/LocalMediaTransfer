@@ -39,6 +39,7 @@ type PingServerOptions = {
 
 export class ApiClient {
   private serverUrl: string | null = null;
+  private configRevision = 0;
   private token: string | null = null;
   private connectedServerVersion: string | null = null;
   private connectionFailureReason: string | null = null;
@@ -58,7 +59,9 @@ export class ApiClient {
   }
 
   public setConfig(serverUrl: string, token: string) {
-    this.serverUrl = serverUrl.endsWith('/') ? serverUrl.slice(0, -1) : serverUrl;
+    const normalized = serverUrl.endsWith('/') ? serverUrl.slice(0, -1) : serverUrl;
+    if (normalized !== this.serverUrl || token !== this.token) this.configRevision += 1;
+    this.serverUrl = normalized;
     this.token = token;
   }
 
@@ -203,6 +206,10 @@ export class ApiClient {
           ? item.files.filter(file => typeof file === 'object' && file !== null) as TransferHistoryItem['files']
           : undefined,
       }));
+  }
+
+  public get connectionRevision(): number {
+    return this.configRevision;
   }
 
   public get url(): string {

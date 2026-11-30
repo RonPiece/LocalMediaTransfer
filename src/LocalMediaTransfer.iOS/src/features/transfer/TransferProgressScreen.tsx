@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useKeepAwake } from 'expo-keep-awake';
 
 import AppHeader from '@/components/AppHeader';
-import { MediaAsset } from '@/services/MediaScanner';
+import type { TransferAsset } from '@/services/upload/TransferAsset';
 import { actionAppearance, useThemePalette } from '@/theme';
 import { RecentActivityPanel } from './components/RecentActivityPanel';
 import { ConcurrentTransferProgress } from './components/ConcurrentTransferProgress';
@@ -26,7 +26,7 @@ export function transferProgressLayout(width: number, height: number) {
 }
 
 interface TransferProgressScreenProps {
-  assets: MediaAsset[];
+  assets: TransferAsset[];
   onCancel: () => void;
   onComplete: () => void;
   preparationMode?: PreparationMode;
@@ -49,6 +49,7 @@ export default function TransferProgressScreen({
   includeAdditionalMediaComponents = false,
   onTerminalStateChange,
 }: TransferProgressScreenProps) {
+  const documents = assets[0]?.type === 'file';
   const palette = useThemePalette();
   const {
     currentProgress,
@@ -151,6 +152,7 @@ export default function TransferProgressScreen({
             phase={phase}
             duplicateStage={duplicateCheck.stage}
             includeAdditionalMediaComponents={includeAdditionalMediaComponents}
+            documents={documents}
             compact={compactHeight}
           />
         )}
@@ -163,12 +165,12 @@ export default function TransferProgressScreen({
             finalColor={finalColor}
             completedItems={ringCompleted}
             totalItems={ringTotal}
-            unit={transferPhaseActive ? 'files' : 'assets'}
+            unit={transferPhaseActive || documents ? 'files' : 'assets'}
             phaseLabel={isFinished
               ? 'Transfer complete'
               : preparationComplete
                 ? 'Files processed'
-                : 'Analyzing media'}
+                : documents ? 'Preparing files' : 'Analyzing media'}
           />
         )}
 

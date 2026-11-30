@@ -1,6 +1,6 @@
 import React from 'react';
 import { Alert } from 'react-native';
-import { MediaAsset } from '@/services/MediaScanner';
+import type { TransferAsset } from '@/services/upload/TransferAsset';
 import { uploadManager, TransferProgress } from '@/services/UploadManager';
 import {
   FileStatusUpdate,
@@ -25,7 +25,7 @@ export function useTransferController({
   skipExactDuplicates = true,
   includeAdditionalMediaComponents = false,
 }: {
-  assets: MediaAsset[];
+  assets: TransferAsset[];
   onCancel: () => void;
   preparationMode?: PreparationMode;
   skipExactDuplicates?: boolean;
@@ -87,8 +87,8 @@ export function useTransferController({
         filename: filenameById.get(asset.id) || asset.filename,
         status: 'error',
         msg: message,
-        thumbnailUri: asset.uri,
-        mediaType: asset.type,
+        thumbnailUri: asset.type === 'file' ? undefined : asset.uri,
+        mediaType: asset.type === 'file' ? undefined : asset.type,
       };
       resultById.current.set(asset.id, next);
       recentFilesRef.current = [next, ...recentFilesRef.current.filter(item => item.id !== asset.id)].slice(0, 60);
@@ -256,6 +256,7 @@ export function useTransferController({
         setHasUploadStarted(true);
         if (queueNotice.waiting) updateQueueWaiting(true);
       }
+      const asset = assetById.get(assetId);
       const statusId = itemId || assetId;
       const previous = statusById.current.get(statusId);
       statusById.current.set(statusId, status);
@@ -274,8 +275,8 @@ export function useTransferController({
         assetId,
         filename: transferFilename || filenameById.get(assetId) || assetId,
         status,
-        thumbnailUri: assetById.get(assetId)?.uri,
-        mediaType: assetById.get(assetId)?.type,
+        thumbnailUri: asset?.type === 'file' ? undefined : asset?.uri,
+        mediaType: asset?.type === 'file' ? undefined : asset?.type,
         msg: message,
         mediaRole,
         componentSemantics,

@@ -16,6 +16,7 @@ type ConcurrentTransferProgressProps = {
   duplicateStage?: DuplicateCheckStage;
   includeAdditionalMediaComponents?: boolean;
   compact?: boolean;
+  documents?: boolean;
 };
 
 function duplicateText(stage: DuplicateCheckStage): string {
@@ -35,6 +36,7 @@ export function ConcurrentTransferProgress({
   duplicateStage = 'finding-matches',
   includeAdditionalMediaComponents = false,
   compact = false,
+  documents = false,
 }: ConcurrentTransferProgressProps) {
   const palette = useThemePalette();
   const analyzedAssets = totalAssets > 0
@@ -43,15 +45,16 @@ export function ConcurrentTransferProgress({
   const preparationPercent = totalAssets > 0
     ? Math.max(0, Math.min(100, Math.floor((analyzedAssets / totalAssets) * 100)))
     : 0;
+  const preparedLabel = documents ? 'files prepared' : 'media items analyzed';
   const preparationStatus = preparationComplete
-    ? `${totalAssets.toLocaleString()} media items analyzed`
+    ? `${totalAssets.toLocaleString()} ${preparedLabel}`
     : phase === 'checking'
       ? duplicateText(duplicateStage)
-      : `${analyzedAssets.toLocaleString()} of ${totalAssets.toLocaleString()} media items analyzed`;
+      : `${analyzedAssets.toLocaleString()} of ${totalAssets.toLocaleString()} ${preparedLabel}`;
   const transferIsExplicitlyWaiting = hasUploadStarted === false;
   const transferIsActive = hasUploadStarted !== false;
   const completedTransferText = transferIsExplicitlyWaiting
-    ? 'Waiting for prepared media'
+    ? documents ? 'Waiting for prepared files' : 'Waiting for prepared media'
     : totalFiles > 0
       ? `${processedFiles.toLocaleString()} of ${totalFiles.toLocaleString()} files completed`
       : processedFiles > 0
@@ -65,11 +68,11 @@ export function ConcurrentTransferProgress({
     >
       <View className="flex-row items-center">
         <View className="w-10 h-10 rounded-full bg-success-soft dark:bg-success-soft-dark items-center justify-center">
-          <Ionicons name="images-outline" size={20} color={palette.success} />
+          <Ionicons name={documents ? "folder-outline" : "images-outline"} size={20} color={palette.success} />
         </View>
         <View className="flex-1 ml-3 min-w-0">
           <View className="flex-row items-center justify-between">
-            <Text className="text-on-surface dark:text-on-surface-dark text-[15px] font-semibold">Preparing media</Text>
+            <Text className="text-on-surface dark:text-on-surface-dark text-[15px] font-semibold">{documents ? 'Preparing files' : 'Preparing media'}</Text>
             <Text
               className="text-success dark:text-success-dark text-[14px] font-bold ml-3"
               style={{ fontVariant: ['tabular-nums'] }}

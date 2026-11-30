@@ -23,6 +23,10 @@ export type TransferErrorCode =
   | 'filename-resolution-failed'
   | 'preflight-unavailable'
   | 'file-empty'
+  | 'document-unavailable'
+  | 'document-not-file'
+  | 'document-too-large'
+  | 'document-storage-limit'
   | 'file-read-failed'
   | 'request-timeout'
   | 'unauthorized'
@@ -46,6 +50,10 @@ const userMessages: Record<TransferErrorCode, string> = {
   'invalid-filename-request': 'The selected item had invalid filename information.',
   'filename-resolution-failed': 'The original filename could not be verified.',
   'preflight-unavailable': 'The desktop duplicate check was unavailable.',
+  'document-unavailable': 'This file could not be read. Check access in Files or download it from its provider, then select it again.',
+  'document-not-file': 'Select an individual file instead of a folder.',
+  'document-too-large': 'This file exceeds the transfer size limit.',
+  'document-storage-limit': 'There is not enough temporary space to prepare this file. Free some space and try again.',
   'file-empty': 'The selected item contains no transferable data.',
   'file-read-failed': 'The selected item could not be read.',
   'request-timeout': 'The desktop did not respond in time.',

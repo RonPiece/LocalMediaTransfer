@@ -1,5 +1,5 @@
 import { PreflightAction } from '@/api/types';
-import { MediaAsset } from '../MediaScanner';
+import type { TransferAsset } from './TransferAsset';
 import type {
   MediaComponentSemantics,
   MediaMaterializationPath,
@@ -16,7 +16,7 @@ export type PreparationActivity = 'preparing' | 'checking' | 'waiting' | 'comple
 export type DuplicateCheckStage = 'finding-matches' | 'checking-contents' | 'verifying-windows';
 
 export type PreparedUploadFile = {
-  asset: MediaAsset;
+  asset: TransferAsset;
   variantId: string;
   mediaRole: MediaVariantRole;
   componentSemantics: MediaComponentSemantics;
@@ -27,7 +27,7 @@ export type PreparedUploadFile = {
   size: number;
   computedHash: string;
   transferFilename: string;
-  filenameSource: 'apple-resource' | 'expo-fallback';
+  filenameSource: 'apple-resource' | 'expo-fallback' | 'document';
   temporary?: boolean;
   contentType?: string;
   materializationPath?: MediaMaterializationPath;
@@ -40,7 +40,7 @@ export type PreparedUploadFile = {
 };
 
 export type PreparationFailure = {
-  asset: MediaAsset;
+  asset: TransferAsset;
   itemId: string;
   mediaRole?: MediaVariantRole;
   componentSemantics?: MediaComponentSemantics;
@@ -151,7 +151,7 @@ export interface GlobalProgress {
   peakMediaMBps: number;
   currentEncodedMBps: number;
   currentIndex: number;
-  currentAsset: MediaAsset;
+  currentAsset: TransferAsset;
   status?: 'preparing' | 'checking' | 'waiting' | 'uploading' | 'skipped' | 'failed';
   preparationActivity?: PreparationActivity;
   preparedFiles?: number;

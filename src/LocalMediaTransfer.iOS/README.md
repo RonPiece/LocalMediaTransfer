@@ -32,6 +32,12 @@ TEST development client is the physical-iPhone development path because Expo Go
 cannot load `LocalMediaTransferNative` and current iOS Expo Go releases may not
 retain this SDK checkpoint.
 
+From Home, **Photos** opens the album picker and **Files** opens the iOS document
+picker in the installed app. Select individual files from On My iPhone, iCloud
+Drive, or another document provider, then review the receiver and file list
+before sending. Files requires a verified HTTPS receiver. The app stages files
+one at a time and applies the same duplicate and upload rules as Photos.
+
 ## Source structure
 
 ```text

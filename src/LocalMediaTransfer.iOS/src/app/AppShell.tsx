@@ -4,9 +4,10 @@ import * as SecureStore from 'expo-secure-store';
 
 import { api } from '@/api/ApiClient';
 import { connectionStorageKeys } from '@/config/storageKeys';
-import { MediaAsset } from '@/services/MediaScanner';
+import type { TransferAsset } from '@/services/upload/TransferAsset';
 import { nativeCapabilities } from '@/services/NativeCapabilities';
 import AppNavigator from './AppNavigator';
+import { useFileSelection } from './hooks/useFileSelection';
 import { useAlertGate } from './hooks/useAlertGate';
 import { useConnectionController } from './hooks/useConnectionController';
 import { useConnectionHealth } from './hooks/useConnectionHealth';
@@ -21,7 +22,7 @@ import { useReceiverHistory } from '@/features/history/useReceiverHistory';
 
 export default function AppShell() {
   const [appState, setAppState] = React.useState<ScreenState>('connect');
-  const [selectedAssets, setSelectedAssets] = React.useState<MediaAsset[]>([]);
+  const [selectedAssets, setSelectedAssets] = React.useState<TransferAsset[]>([]);
   const [qrScanRequestId, setQrScanRequestId] = React.useState(0);
   const [activeTransferPreferences, setActiveTransferPreferences] = React.useState<{
     preparationMode: PreparationMode;
@@ -190,15 +191,27 @@ export default function AppShell() {
     }
   }, [connectTrusted, savedReceiver, setIsConnecting, showAlertOnce]);
 
-  const handleTransfer = React.useCallback((assets: MediaAsset[]) => {
+  const handleTransfer = React.useCallback((assets: TransferAsset[]) => {
     setActiveTransferPreferences({
       preparationMode,
       skipExactDuplicates,
-      includeAdditionalMediaComponents,
+      includeAdditionalMediaComponents: assets[0]?.type !== 'file' && includeAdditionalMediaComponents,
     });
     setSelectedAssets(assets);
     setAppState('transfer');
   }, [includeAdditionalMediaComponents, preparationMode, skipExactDuplicates]);
+
+  const filesConnected = isServerConnected &&
+    connectionSecurity.mode === 'https' && connectionSecurity.certificateVerified;
+  const fileSelection = useFileSelection({
+    screen: appState,
+    receiverName: savedReceiver?.httpsUrl === api.url ? savedReceiver?.name : undefined,
+    canSend: filesConnected,
+    onReview: () => setAppState('file-review'),
+    onHome: () => setAppState('home'),
+    onSend: handleTransfer,
+    onError: showAlertOnce,
+  });
 
   const updateNearbyDiscovery = React.useCallback((enabled: boolean) => {
     if (!enabled) {
@@ -233,9 +246,21 @@ export default function AppShell() {
         selectedAssets: selectedAssets,
         scanRequestId: qrScanRequestId,
         onOpenPicker: () => setAppState('picker'),
+        files: {
+          available: nativeCapabilities.filesAvailable,
+          connected: filesConnected,
+          review: fileSelection.review,
+          onOpen: () => void fileSelection.open(),
+          onRemove: fileSelection.remove,
+          onCancel: fileSelection.cancel,
+          onSend: fileSelection.send,
+        },
         onTransfer: handleTransfer,
         onCancelPicker: () => setAppState('home'),
-        onCancelTransfer: () => setAppState('home'),
+        onCancelTransfer: () => {
+          setSelectedAssets([]);
+          setAppState('home');
+        },
         onCompleteTransfer: () => {
           setSelectedAssets([]);
           setAppState('home');

@@ -1,13 +1,13 @@
 import { DuplicateSkipMarker } from '@/features/history/DuplicateSkipMarker';
 import React from 'react';
-import { Image, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { Image, ScrollView, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 
 import { ConnectionHealthStatus, ConnectionSecurityState } from '@/app/types';
 import { TransferHistoryItem } from '@/api/types';
-import { PrimaryButton, StatusBadge } from '@/components/ui';
+import { StatusBadge } from '@/components/ui';
 import { ConnectionDetailsModal } from '@/features/dashboard/components/ConnectionDetailsModal';
 import { ConnectionStatusCard } from '@/features/dashboard/components/ConnectionStatusCard';
 import { formatHistoryDate, historyStatus } from '@/features/dashboard/hooks/useDashboardHistory';
@@ -60,6 +60,9 @@ export default function HomeScreen({
   history,
   historyLoading,
   onOpenPicker,
+  onOpenFiles,
+  filesAvailable = false,
+  filesConnected = false,
   onOpenConnect,
   onOpenHistory,
   onRetryConnection,
@@ -70,11 +73,16 @@ export default function HomeScreen({
   history: TransferHistoryItem[];
   historyLoading: boolean;
   onOpenPicker: () => void;
+  onOpenFiles?: () => void;
+  filesAvailable?: boolean;
+  filesConnected?: boolean;
   onOpenConnect: () => void;
   onOpenHistory: () => void;
   onRetryConnection: () => void;
 }) {
   const palette = useThemePalette();
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width < 350 || fontScale >= 1.35;
   const [detailsOpen, setDetailsOpen] = React.useState(false);
   const [selectedHistory, setSelectedHistory] = React.useState<TransferHistoryItem | null>(null);
   const chooseMedia = React.useCallback(() => {
@@ -108,18 +116,41 @@ export default function HomeScreen({
             onRetryConnection={onRetryConnection}
           />
 
-          <View className="mt-2">
-            <PrimaryButton
-              title="Choose Media"
-              icon="images-outline"
-              onPress={chooseMedia}
-              disabled={!isConnected}
-              className="h-16 rounded-2xl mb-2"
-            />
-          </View>
-          <Text className="text-center text-[13px] text-on-surface-variant dark:text-on-surface-variant-dark mb-8">
-            {isConnected ? 'Select photos and videos to transfer securely.' : 'Connect to a receiver before choosing media.'}
+          <Text accessibilityRole="header" className="text-[20px] font-bold text-on-surface dark:text-on-surface-dark mt-2 mb-2">
+            Choose what to send
           </Text>
+          <View className={stacked ? 'gap-2' : 'flex-row gap-2'}>
+            {([
+              { title: 'Photos', icon: 'images-outline', detail: 'Photos and videos', disabled: !isConnected, onPress: chooseMedia },
+              { title: 'Files', icon: 'folder-outline', detail: 'Browse Files', disabled: !filesAvailable || !filesConnected, onPress: onOpenFiles },
+            ] as const).map(choice => (
+              <TouchableOpacity
+                key={choice.title}
+                accessibilityRole="button"
+                accessibilityLabel={choice.title}
+                accessibilityHint={choice.detail}
+                accessibilityState={{ disabled: choice.disabled }}
+                disabled={choice.disabled}
+                onPress={choice.onPress}
+                style={{ opacity: interactionAppearance('row', { disabled: choice.disabled }).opacity }}
+                className={`${stacked ? '' : 'flex-1'} rounded-2xl bg-surface dark:bg-surface-dark border border-border dark:border-border-dark items-center justify-center p-3 min-h-[96px]`}
+              >
+                <Ionicons name={choice.icon} size={25} color={palette.primary} />
+                <Text className="text-[17px] font-bold text-on-surface dark:text-on-surface-dark mt-1">{choice.title}</Text>
+                <Text className="text-[13px] text-center text-on-surface-variant dark:text-on-surface-variant-dark">{choice.detail}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <View className="mt-2 mb-6">
+            {!isConnected && (
+              <Text className="text-[13px] text-on-surface-variant dark:text-on-surface-variant-dark">Connect to a receiver before choosing what to send.</Text>
+            )}
+            {!filesAvailable ? (
+              <Text className="text-[13px] text-on-surface-variant dark:text-on-surface-variant-dark">Files is available in the installed app.</Text>
+            ) : isConnected && !filesConnected && (
+              <Text className="text-[13px] text-on-surface-variant dark:text-on-surface-variant-dark">Files requires a verified HTTPS receiver.</Text>
+            )}
+          </View>
 
           {!isConnected && (
             <TouchableOpacity

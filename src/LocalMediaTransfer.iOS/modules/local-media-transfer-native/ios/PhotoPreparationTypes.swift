@@ -70,6 +70,7 @@ enum PhotoVariantSource {
 }
 
 enum PhotoMaterializationPath: String {
+  case documentCopy = "document-copy"
   case photoResource = "photo-resource"
   case videoResource = "video-resource"
   case rawResource = "raw-resource"

@@ -1,3 +1,4 @@
+import type { DocumentAsset } from './upload/TransferAsset';
 import { NativeEvents, nativeEventRecord, parseNativeProgressEvent } from './nativeEvents';
 import { EventEmitter, requireNativeModule } from 'expo';
 import {
@@ -130,6 +131,10 @@ export type NativePreparationResult =
         | 'asset-info-unavailable'
         | 'file-missing'
         | 'file-empty'
+        | 'document-unavailable'
+        | 'document-not-file'
+        | 'document-too-large'
+        | 'document-storage-limit'
         | 'file-size-unavailable'
         | 'temporary-storage-limit'
         | 'invalid-prepared-file'
@@ -170,6 +175,10 @@ export interface NativeHttpResponse {
 }
 
 interface LocalMediaTransferNativeModule {
+  pickDocuments?(): Promise<unknown>;
+  documentSize?(id: string): Promise<unknown>;
+  clearDocuments?(ids: string[]): Promise<void>;
+  prepareDocument?(sessionRef: string, id: string, fileRef: number): Promise<unknown>;
   historyThumbnails?(assetIds: string[]): Promise<unknown>;
   discover(timeoutMs: number, port: number, environment: ClientServerEnvironment): Promise<unknown[]>;
   configureSecureConnection(options: { baseUrl: string; fingerprint: string }): Promise<void>;
@@ -236,7 +245,7 @@ export function parseNativePreparationResult(value: unknown): NativePreparationR
     result.componentSemantics === 'optional' ? 'optional' : 'primary';
   const materializationPaths = new Set<MediaMaterializationPath>([
     'photo-resource', 'video-resource', 'raw-resource', 'live-photo-motion',
-    'current-image', 'current-video', 'expo-direct',
+    'current-image', 'current-video', 'expo-direct', 'document-copy',
   ]);
   if (result.status === 'ready') {
     const localUri = typeof result.localUri === 'string' ? result.localUri : '';
@@ -290,6 +299,10 @@ export function parseNativePreparationResult(value: unknown): NativePreparationR
     'asset-info-unavailable',
     'file-missing',
     'file-empty',
+    'document-unavailable',
+    'document-not-file',
+    'document-too-large',
+    'document-storage-limit',
     'file-size-unavailable',
     'temporary-storage-limit',
     'invalid-prepared-file',
@@ -483,6 +496,38 @@ let controlRequestSequence = 0;
 
 export const nativeCapabilities = {
   available: nativeModule !== null,
+  filesAvailable: typeof nativeModule?.pickDocuments === 'function' &&
+    typeof nativeModule?.prepareDocument === 'function' &&
+    typeof nativeModule?.clearDocuments === 'function',
+  pickDocuments: async (): Promise<{ status: 'selected' | 'cancelled' | 'too-many'; items: DocumentAsset[] }> => {
+    if (!nativeModule?.pickDocuments) throw new Error('Files is unavailable');
+    const result = nativeEventRecord(await nativeModule.pickDocuments());
+    if (result.status === 'cancelled' || result.status === 'too-many') {
+      return { status: result.status, items: [] };
+    }
+    if (result.status !== 'selected' || !Array.isArray(result.items)) throw new Error('Invalid Files selection');
+    const items: DocumentAsset[] = [];
+    for (const raw of result.items) {
+      const { id, filename, size } = nativeEventRecord(raw);
+      if (typeof id !== 'string' || !id || typeof filename !== 'string' || !filename) continue;
+      items.push({
+        type: 'file', id, filename,
+        size: typeof size === 'number' && Number.isSafeInteger(size) && size >= 0 ? size : undefined,
+      });
+    }
+    return { status: 'selected', items };
+  },
+  documentSize: async (id: string): Promise<number | undefined> => {
+    const size = await nativeModule?.documentSize?.(id);
+    return typeof size === 'number' && Number.isSafeInteger(size) && size >= 0 ? size : undefined;
+  },
+  clearDocuments: async (ids: string[]): Promise<void> => {
+    if (ids.length > 0) await nativeModule?.clearDocuments?.(ids);
+  },
+  prepareDocument: async (sessionRef: string, id: string, fileRef: number) => {
+    if (!nativeModule?.prepareDocument) throw new Error('Files is unavailable');
+    return parseNativePreparationResult(await nativeModule.prepareDocument(sessionRef, id, fileRef));
+  },
   historyThumbnails: async (assetIds: string[]): Promise<{ assetId: string; jpegBase64: string }[]> => {
     if (!nativeModule?.historyThumbnails) return []; // Older installed clients / Expo Go.
     const ids = new Set(assetIds.slice(0, 20));
@@ -608,7 +653,7 @@ export const nativeCapabilities = {
     const path = value.materializationPath;
     const allowedPaths = new Set<MediaMaterializationPath>([
       'photo-resource', 'video-resource', 'raw-resource', 'live-photo-motion',
-      'current-image', 'current-video', 'expo-direct',
+      'current-image', 'current-video', 'expo-direct', 'document-copy',
     ]);
     if (typeof path !== 'string' || !allowedPaths.has(path as MediaMaterializationPath)) {
       return null;

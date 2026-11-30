@@ -2,7 +2,8 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as MediaLibrary from 'expo-media-library/legacy';
 
 import { MediaAsset } from '../MediaScanner';
-import { nativeCapabilities } from '../NativeCapabilities';
+import type { TransferAsset } from './TransferAsset';
+import { NativePreparationResult, nativeCapabilities } from '../NativeCapabilities';
 import { TransferErrorCode } from './errors';
 import {
   GlobalProgress,
@@ -27,7 +28,7 @@ async function getNativeFileUri(asset: MediaAsset): Promise<string> {
 }
 
 function preparationFailure(
-  asset: MediaAsset,
+  asset: TransferAsset,
   fileRef: number,
   windowIndex: number,
   stage: PreparationFailure['stage'],
@@ -50,7 +51,7 @@ export async function prepareAssetWindow({
   isCancelled,
   onGlobalProgress,
 }: {
-  assets: MediaAsset[];
+  assets: TransferAsset[];
   sessionRef: string;
   startIndex: number;
   windowIndex: number;
@@ -69,43 +70,51 @@ export async function prepareAssetWindow({
   const startedAt = Date.now();
   if (
     nativeCapabilities.available &&
-    typeof nativeCapabilities.prepareAssetWindow === 'function'
+    (assets[0]?.type === 'file' || typeof nativeCapabilities.prepareAssetWindow === 'function')
   ) {
-    const results = await nativeCapabilities.prepareAssetWindow(
-      sessionRef,
-      assets.map((asset, localIndex) => ({
-        fileRef: startIndex + localIndex + 1,
-        assetId: asset.id,
-      })),
-      { includeAdditionalMediaComponents },
-      (completedAssets, nativeTotalAssets) => {
-        if (isCancelled() || nativeTotalAssets !== assets.length) return;
-        const clampedCompleted = Math.max(0, Math.min(assets.length, completedAssets));
-        const currentAsset = assets[Math.max(0, clampedCompleted - 1)] ?? assets[0];
-        if (!currentAsset) return;
-        onGlobalProgress({
-          bytesSent: 0,
-          totalBytes: 0,
-          acknowledgedMediaBytes: 0,
-          plannedUploadMediaBytes: 0,
-          rateSampledAt: 0,
-          currentMediaMBps: 0,
-          averageMediaMBps: 0,
-          peakMediaMBps: 0,
-          currentEncodedMBps: 0,
-          currentIndex: alreadyPreparedFiles + clampedCompleted,
-          currentAsset,
-          status: 'preparing',
-          preparedFiles: alreadyPreparedFiles + clampedCompleted,
-          readyFiles: alreadyReadyFiles,
-          totalFiles: totalSelectedFiles,
-          preparationComplete: false,
-          discoveredBytes: alreadyDiscoveredBytes,
-          thermalState: 'nominal',
-          thermalControl: 'normal',
-        });
-      },
-    );
+    const isDocument = assets[0]?.type === 'file';
+    let results: NativePreparationResult[];
+    if (isDocument) {
+      if (assets.length !== 1) throw new Error('Files uses one document per preparation window');
+      const result = await nativeCapabilities.prepareDocument(sessionRef, assets[0].id, startIndex + 1);
+      results = result ? [result] : [];
+    } else {
+      results = await nativeCapabilities.prepareAssetWindow(
+        sessionRef,
+        assets.map((asset, localIndex) => ({
+          fileRef: startIndex + localIndex + 1,
+          assetId: asset.id,
+        })),
+        { includeAdditionalMediaComponents },
+        (completedAssets, nativeTotalAssets) => {
+          if (isCancelled() || nativeTotalAssets !== assets.length) return;
+          const clampedCompleted = Math.max(0, Math.min(assets.length, completedAssets));
+          const currentAsset = assets[Math.max(0, clampedCompleted - 1)] ?? assets[0];
+          if (!currentAsset) return;
+          onGlobalProgress({
+            bytesSent: 0,
+            totalBytes: 0,
+            acknowledgedMediaBytes: 0,
+            plannedUploadMediaBytes: 0,
+            rateSampledAt: 0,
+            currentMediaMBps: 0,
+            averageMediaMBps: 0,
+            peakMediaMBps: 0,
+            currentEncodedMBps: 0,
+            currentIndex: alreadyPreparedFiles + clampedCompleted,
+            currentAsset,
+            status: 'preparing',
+            preparedFiles: alreadyPreparedFiles + clampedCompleted,
+            readyFiles: alreadyReadyFiles,
+            totalFiles: totalSelectedFiles,
+            preparationComplete: false,
+            discoveredBytes: alreadyDiscoveredBytes,
+            thermalState: 'nominal',
+            thermalControl: 'normal',
+          });
+        },
+      );
+    }
     if (isCancelled()) return null;
     const resultsByAssetId = new Map<string, typeof results>();
     const resultsByFileRef = new Map<number, typeof results>();
@@ -138,7 +147,7 @@ export async function prepareAssetWindow({
           sourceFileRef,
           windowIndex,
           'rendition',
-          'asset-info-unavailable',
+          isDocument ? 'document-unavailable' : 'asset-info-unavailable',
         ));
       }
       for (const result of assetResults) {
@@ -178,7 +187,7 @@ export async function prepareAssetWindow({
           size: result.sizeBytes,
           computedHash: '',
           transferFilename: result.transferFilename,
-          filenameSource: 'apple-resource',
+          filenameSource: isDocument ? 'document' : 'apple-resource',
           temporary: result.temporary,
           contentType: result.contentType,
           materializationPath: result.materializationPath,
@@ -243,6 +252,10 @@ export async function prepareAssetWindow({
       if (localIndex >= assets.length) return;
       const asset = assets[localIndex];
       const fileRef = startIndex + localIndex + 1;
+      if (asset.type === 'file') {
+        failures.push(preparationFailure(asset, fileRef, windowIndex, 'rendition', 'document-unavailable'));
+        continue;
+      }
       const nativeUri = await getNativeFileUri(asset);
       try {
         const info = await FileSystem.getInfoAsync(nativeUri);

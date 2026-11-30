@@ -12,7 +12,8 @@ import MediaPickerScreen from '@/features/media/MediaPickerScreen';
 import SettingsScreen from '@/features/settings/SettingsScreen';
 import TransferProgressScreen from '@/features/transfer/TransferProgressScreen';
 import { TransferHistoryItem } from '@/api/types';
-import { MediaAsset } from '@/services/MediaScanner';
+import FileReviewScreen from '@/features/files/FileReviewScreen';
+import type { DocumentAsset, TransferAsset } from '@/services/upload/TransferAsset';
 import { DiscoveredServer } from '@/services/NativeCapabilities';
 import { PairingPayload } from '@/security/ConnectionSecurity';
 import { ConnectionHealthStatus, ConnectionSecurityState, MainTab, SavedConnection, ScreenState } from './types';
@@ -21,10 +22,19 @@ import { useReduceMotionEnabled, useThemeMode } from '@/theme';
 
 export type NavigationProps = {
   appState: ScreenState;
-  selectedAssets: MediaAsset[];
+  selectedAssets: TransferAsset[];
   scanRequestId: number;
   onOpenPicker: () => void;
-  onTransfer: (assets: MediaAsset[]) => void;
+  files?: {
+    available: boolean;
+    connected: boolean;
+    review: { files: DocumentAsset[]; receiver: string } | null;
+    onOpen: () => void;
+    onRemove: (id: string) => void;
+    onCancel: () => void;
+    onSend: () => void;
+  };
+  onTransfer: (assets: TransferAsset[]) => void;
   onCancelPicker: () => void;
   onCancelTransfer: () => void;
   onCompleteTransfer: () => void;
@@ -120,7 +130,7 @@ export default function AppNavigator({ navigation, connection, preferences, disc
   const reduceMotionEnabled = useReduceMotionEnabled();
   const transitionMotion = pageTransitionMotion(reduceMotionEnabled);
   const previousState = React.useRef(navigation.appState);
-  const [finishedTransferAssets, setFinishedTransferAssets] = React.useState<MediaAsset[] | null>(null);
+  const [finishedTransferAssets, setFinishedTransferAssets] = React.useState<TransferAsset[] | null>(null);
   const transferFinished = navigation.appState === 'transfer' && finishedTransferAssets === navigation.selectedAssets;
   const handleTerminalStateChange = React.useCallback((finished: boolean) => {
     setFinishedTransferAssets(finished ? navigation.selectedAssets : null);
@@ -161,6 +171,16 @@ export default function AppNavigator({ navigation, connection, preferences, disc
         <StatusBar style={themeMode === 'dark' ? 'light' : 'dark'} />
         {navigation.appState === 'picker' ? (
           <MediaPickerScreen onTransfer={navigation.onTransfer} onDisconnect={navigation.onCancelPicker} />
+        ) : navigation.appState === 'file-review' && navigation.files?.review ? (
+          <FileReviewScreen
+            files={navigation.files.review.files}
+            receiver={navigation.files.review.receiver}
+            connected={navigation.files.connected}
+            onRemove={navigation.files.onRemove}
+            onRetry={connection.onRetryConnection}
+            onCancel={navigation.files.onCancel}
+            onSend={navigation.files.onSend}
+          />
         ) : (
           <View className="flex-1 bg-background dark:bg-background-dark">
             <Animated.View style={transitionStyle}>
@@ -172,6 +192,9 @@ export default function AppNavigator({ navigation, connection, preferences, disc
                   history={history.items}
                   historyLoading={history.loading}
                   onOpenPicker={navigation.onOpenPicker}
+                  onOpenFiles={navigation.files?.onOpen}
+                  filesAvailable={navigation.files?.available}
+                  filesConnected={navigation.files?.connected}
                   onOpenConnect={() => navigation.onSelectTab('connect')}
                   onOpenHistory={() => navigation.onSelectTab('history')}
                   onRetryConnection={connection.onRetryConnection}

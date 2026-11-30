@@ -27,6 +27,30 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 describe('HomeScreen', () => {
+  it('opens the selected source and disables Files when the receiver cannot send securely', () => {
+    const onOpenPicker = jest.fn();
+    const onOpenFiles = jest.fn();
+    const props = {
+      isConnected: true,
+      connectionSecurity: { mode: 'https' as const, certificateVerified: true },
+      connectionHealthStatus: 'connected' as const,
+      history: [],
+      historyLoading: false,
+      onOpenPicker, onOpenFiles,
+      filesAvailable: true,
+      onOpenConnect: jest.fn(), onOpenHistory: jest.fn(), onRetryConnection: jest.fn(),
+    };
+    const screen = render(<HomeScreen {...props} filesConnected />);
+    fireEvent.press(screen.getByRole('button', { name: 'Photos' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Files' }));
+    expect(onOpenPicker).toHaveBeenCalledTimes(1);
+    expect(onOpenFiles).toHaveBeenCalledTimes(1);
+    screen.rerender(<HomeScreen {...props} filesConnected={false} />);
+    expect(screen.getByRole('button', { name: 'Files' }).props.accessibilityState.disabled).toBe(true);
+    fireEvent.press(screen.getByRole('button', { name: 'Files' }));
+    expect(onOpenFiles).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps recent receiver activity compact and opens its details', () => {
     const screen = render(
       <HomeScreen

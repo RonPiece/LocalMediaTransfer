@@ -120,6 +120,9 @@ public final class LocalMediaTransferNativeModule: Module {
   )
   private let thermalMonitor = ThermalMonitor()
   private let uploader = NativeUploadService()
+  @MainActor private lazy var documentPicker = TransferDocumentPicker()
+  private let documentMetadataQueue = DispatchQueue(label: "lmt.document-metadata", qos: .utility)
+  private let documentQueue = DispatchQueue(label: "lmt.documents", qos: .utility)
   private let photoThumbnails = PhotoThumbnailService()
   private let thumbnailQueue = DispatchQueue(label: "lmt.history-thumbnails", qos: .utility)
 
@@ -205,6 +208,39 @@ public final class LocalMediaTransferNativeModule: Module {
         ]
       })
     }
+
+    AsyncFunction("pickDocuments") { (promise: Promise) in
+      MainActor.assumeIsolated {
+        self.documentPicker.present(from: self.appContext?.utilities?.currentViewController(), promise: promise)
+      }
+    }.runOnQueue(.main)
+
+    AsyncFunction("clearDocuments") { (ids: [String]) in
+      MainActor.assumeIsolated { self.documentPicker.clear(ids) }
+    }.runOnQueue(.main)
+
+    AsyncFunction("documentSize") { (id: String, promise: Promise) in
+      guard let url = MainActor.assumeIsolated({ self.documentPicker.source(for: id) }) else {
+        promise.resolve()
+        return
+      }
+      self.documentMetadataQueue.async {
+        let size = DocumentPreparationService.sizeHint(for: url)
+        if let size { promise.resolve(size) } else { promise.resolve() }
+      }
+    }.runOnQueue(.main)
+
+    AsyncFunction("prepareDocument") { (sessionRef: String, id: String, fileRef: Int, promise: Promise) in
+      let source = MainActor.assumeIsolated { self.documentPicker.take(id) }
+      let sessions = self.preparationSessions
+      self.documentQueue.async {
+        let result = DocumentPreparationService.prepare(
+          source: source, id: id, fileRef: fileRef, sessionRef: sessionRef,
+          sessions: sessions
+        )
+        promise.resolve(result)
+      }
+    }.runOnQueue(.main)
 
     AsyncFunction("prepareAssetWindow") {
       (

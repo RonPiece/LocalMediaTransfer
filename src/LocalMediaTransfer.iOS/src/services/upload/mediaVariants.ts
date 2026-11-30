@@ -9,6 +9,7 @@ export const MEDIA_VARIANT_ROLES = [
   'edited-video',
   'edited-live-photo-still',
   'expo-fallback',
+  'document',
   'unknown',
 ] as const;
 
@@ -21,7 +22,8 @@ export type MediaMaterializationPath =
   | 'live-photo-motion'
   | 'current-image'
   | 'current-video'
-  | 'expo-direct';
+  | 'expo-direct'
+  | 'document-copy';
 
 const ROLE_SET = new Set<string>(MEDIA_VARIANT_ROLES);
 
@@ -40,6 +42,7 @@ export function mediaVariantLabel(role: MediaVariantRole): string {
     case 'edited-photo': return 'Current edited photo';
     case 'edited-video': return 'Current edited video';
     case 'edited-live-photo-still': return 'Current edited Live Photo still';
+    case 'document': return 'File';
     case 'expo-fallback': return 'Expo compatibility file';
     default: return 'Media file';
   }
