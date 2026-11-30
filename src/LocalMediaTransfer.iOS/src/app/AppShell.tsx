@@ -134,16 +134,19 @@ export default function AppShell() {
   }, [appState, nearbyDiscoveryEnabled, performDiscovery]);
 
   React.useEffect(() => {
-    api.setAuthenticationFailureHandler(() => {
+    api.setAuthenticationFailureHandler(reason => {
       api.setConfig('', '');
       nativeCapabilities.clearSecureConnection();
       markDisconnected();
       AsyncStorage.removeItem(connectionStorageKeys.lastServer()).catch(() => undefined);
       setQrScanRequestId(0);
       setAppState('connect');
+      if (reason === 'receiver-trust-failed') {
+        showAlertOnce('Secure receiver could not be verified', 'Scan the current QR code on the intended Windows receiver before sending again.');
+      }
     });
     return () => api.setAuthenticationFailureHandler(null);
-  }, [markDisconnected]);
+  }, [markDisconnected, showAlertOnce]);
 
   const { status: connectionHealthStatus, retryConnection } = useConnectionHealth({
     appState,

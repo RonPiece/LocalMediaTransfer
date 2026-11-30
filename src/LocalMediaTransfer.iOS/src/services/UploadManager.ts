@@ -830,6 +830,12 @@ export class UploadManager {
                       result.httpStatus,
                     );
                   }
+                  if (result.errorCode === 'receiver-trust-failed') {
+                    fatalError = new TransferFailure('network', 'receiver-trust-failed', true);
+                    this.cancel();
+                    api.notifyUnauthorized('receiver-trust-failed');
+                    return;
+                  }
                   throw new TransferFailure(nativeUploadFailureStages[result.errorCode], result.errorCode);
                 }
                 serverSkipped = result.skipped;

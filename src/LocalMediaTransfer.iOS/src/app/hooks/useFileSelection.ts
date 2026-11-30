@@ -147,7 +147,7 @@ export function useFileSelection({
     if (!retryFiles.length) return;
     release(chosen.files.filter(file => !retryIds.has(file.id)));
     sending.current = false;
-    changeFiles(retryFiles);
+    changeFiles(retryFiles.map(file => ({ ...file, verifyPreviousVersion: true })));
     onReview();
   };
 

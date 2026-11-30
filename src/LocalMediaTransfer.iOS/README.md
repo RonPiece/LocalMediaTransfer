@@ -38,6 +38,9 @@ Drive, or another document provider, then review the receiver and file list
 before sending. You can add more files on review and retry eligible failures
 from the results screen. Files requires a verified HTTPS receiver. The app
 opens one provider file at a time and confirms duplicates with the receiver.
+A provider file that makes no preparation progress for 60 seconds fails with a
+message to select it again. Retry checks the staged content against the first
+prepared version. A changed or unverified file must be selected again.
 
 ## Source structure
 

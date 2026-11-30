@@ -6,6 +6,7 @@ export type DocumentAsset = {
   id: string;
   filename: string;
   size?: number;
+  verifyPreviousVersion?: boolean;
 };
 
 export type TransferAsset = MediaAsset | DocumentAsset;

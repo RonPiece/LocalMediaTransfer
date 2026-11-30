@@ -1679,6 +1679,74 @@ describe('UploadManager Integration', () => {
     expect(nativeCapabilities.clearDocuments).not.toHaveBeenCalled();
   });
 
+
+  it('stops the entire Files transfer when the native receiver fails trust verification', async () => {
+    (nativeCapabilities as NativeCapabilitiesHarness).available = true;
+    const documents = ['first', 'next'].map(id => ({ type: 'file' as const, id, filename: `${id}.pdf` }));
+    jest.mocked(nativeCapabilities.prepareDocument).mockResolvedValueOnce({
+      fileRef: 1, assetId: documents[0].id, variantId: 'first', mediaRole: 'document', originalFilename: 'first.pdf',
+      componentSemantics: 'primary', status: 'ready', localUri: 'file:///temporary/first',
+      sizeBytes: 1024, transferFilename: 'first.pdf', temporary: true, materializationPath: 'document-copy',
+      materializationDurationMs: 1, temporaryBytesWritten: 1024,
+    });
+    jest.mocked(nativeCapabilities.uploadFile).mockResolvedValueOnce({
+      status: 'failed', errorCode: 'receiver-trust-failed', httpStatus: 0, bytesSent: 0, transferFilename: 'first.pdf',
+    });
+    const observer = { onComplete: jest.fn(), onError: jest.fn(), onProgress: jest.fn() };
+
+    await manager.uploadFilesConcurrent(documents, observer, { preparationMode: 'streaming', skipExactDuplicates: false });
+
+    expect(nativeCapabilities.prepareDocument).toHaveBeenCalledTimes(1);
+    expect(nativeCapabilities.uploadFile).toHaveBeenCalledTimes(1);
+    expect(nativeCapabilities.cancel).toHaveBeenCalled();
+    expect(api.notifyUnauthorized).toHaveBeenCalledWith('receiver-trust-failed');
+    expect(observer.onError).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'receiver-trust-failed', fatal: true }),
+      expect.objectContaining({ completionStatus: 'fatal' }),
+    );
+    expect(observer.onComplete).not.toHaveBeenCalled();
+  });
+
+  it('reports provider timeout and blocks a changed retry while continuing the batch', async () => {
+    (nativeCapabilities as NativeCapabilitiesHarness).available = true;
+    const documents = ['slow', 'changed', 'ready'].map(id => ({
+      type: 'file' as const, id, filename: `${id}.pdf`, verifyPreviousVersion: id === 'changed',
+    }));
+    jest.mocked(nativeCapabilities.prepareDocument)
+      .mockResolvedValueOnce({
+        fileRef: 1, assetId: 'slow', variantId: 'slow', mediaRole: 'document', originalFilename: 'slow.pdf',
+        componentSemantics: 'primary', status: 'failed', stage: 'rendition', errorCode: 'document-provider-timeout',
+      })
+      .mockResolvedValueOnce({
+        fileRef: 2, assetId: 'changed', variantId: 'changed', mediaRole: 'document', originalFilename: 'changed.pdf',
+        componentSemantics: 'primary', status: 'failed', stage: 'metadata', errorCode: 'document-version-changed',
+      })
+      .mockResolvedValueOnce({
+        fileRef: 3, assetId: 'ready', variantId: 'ready', mediaRole: 'document', originalFilename: 'ready.pdf',
+        componentSemantics: 'primary', status: 'ready', localUri: 'file:///temporary/ready',
+        sizeBytes: 1024, transferFilename: 'ready.pdf', temporary: true, materializationPath: 'document-copy',
+        materializationDurationMs: 1, temporaryBytesWritten: 1024,
+      });
+    (nativeCapabilities.uploadFile as jest.Mock).mockResolvedValueOnce({
+      status: 'success', skipped: false, bytesSent: 1024, retryCount: 0,
+    });
+    const observer = { onComplete: jest.fn(), onError: jest.fn(), onProgress: jest.fn(), onFileStatusChange: jest.fn() };
+
+    await manager.uploadFilesConcurrent(documents, observer, { preparationMode: 'streaming', skipExactDuplicates: false });
+
+    expect(nativeCapabilities.prepareDocument).toHaveBeenNthCalledWith(1, expect.any(String), 'slow', 1, false);
+    expect(nativeCapabilities.prepareDocument).toHaveBeenNthCalledWith(2, expect.any(String), 'changed', 2, true);
+    expect(nativeCapabilities.uploadFile).toHaveBeenCalledTimes(1);
+    expect(nativeCapabilities.uploadFile).toHaveBeenCalledWith(expect.objectContaining({ transferFilename: 'ready.pdf' }));
+    expect(observer.onFileStatusChange).toHaveBeenCalledWith(expect.objectContaining({
+      assetId: 'slow', status: 'error', errorCode: 'document-provider-timeout',
+    }));
+    expect(observer.onFileStatusChange).toHaveBeenCalledWith(expect.objectContaining({
+      assetId: 'changed', status: 'error', errorCode: 'document-version-changed',
+    }));
+    expect(observer.onComplete).toHaveBeenCalledWith(expect.objectContaining({ uploadedFiles: 1, failedFiles: 2 }));
+  });
+
 });
 
 describe('prepareAssetsForUpload filename resolution', () => {

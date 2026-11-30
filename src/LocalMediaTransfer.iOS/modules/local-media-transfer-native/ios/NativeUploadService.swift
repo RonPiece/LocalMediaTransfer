@@ -284,7 +284,10 @@ final class NativeUploadService {
     guard failure.domain == NSURLErrorDomain else { return "upload-failed" }
     switch URLError.Code(rawValue: failure.code) {
     case .timedOut: return "request-timeout"
-    case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
+    // URLSession can report a rejected certificate challenge as cancelled.
+    // A caller-requested cancellation is handled by the upload before this mapping.
+    case .cancelled, .userCancelledAuthentication, .secureConnectionFailed,
+        .serverCertificateHasBadDate, .serverCertificateUntrusted,
         .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid:
       return "receiver-trust-failed"
     case .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost,

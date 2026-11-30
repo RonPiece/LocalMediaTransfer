@@ -135,6 +135,10 @@ export type NativePreparationResult =
         | 'document-unavailable'
         | 'document-not-file'
         | 'document-too-large'
+        | 'document-provider-timeout'
+        | 'document-provider-busy'
+        | 'document-version-changed'
+        | 'document-reselect-required'
         | 'document-storage-limit'
         | 'file-size-unavailable'
         | 'temporary-storage-limit'
@@ -179,7 +183,7 @@ interface LocalMediaTransferNativeModule {
   pickDocumentsAppending?(existingIds: string[]): Promise<unknown>;
   documentSize?(id: string): Promise<unknown>;
   clearDocuments?(ids: string[]): Promise<void>;
-  prepareDocument?(sessionRef: string, id: string, fileRef: number): Promise<unknown>;
+  prepareDocumentVersioned?(sessionRef: string, id: string, fileRef: number, verifyPreviousVersion: boolean): Promise<unknown>;
   historyThumbnails?(assetIds: string[]): Promise<unknown>;
   discover(timeoutMs: number, port: number, environment: ClientServerEnvironment): Promise<unknown[]>;
   configureSecureConnection(options: { baseUrl: string; fingerprint: string }): Promise<void>;
@@ -303,6 +307,10 @@ export function parseNativePreparationResult(value: unknown): NativePreparationR
     'document-unavailable',
     'document-not-file',
     'document-too-large',
+    'document-provider-timeout',
+    'document-provider-busy',
+    'document-version-changed',
+    'document-reselect-required',
     'document-storage-limit',
     'file-size-unavailable',
     'temporary-storage-limit',
@@ -495,7 +503,7 @@ let controlRequestSequence = 0;
 export const nativeCapabilities = {
   available: nativeModule !== null,
   filesAvailable: typeof nativeModule?.pickDocumentsAppending === 'function' &&
-    typeof nativeModule?.prepareDocument === 'function' &&
+    typeof nativeModule?.prepareDocumentVersioned === 'function' &&
     typeof nativeModule?.clearDocuments === 'function',
   pickDocuments: async (existingIds: string[] = []): Promise<{ status: 'selected' | 'cancelled' | 'too-many'; items: DocumentAsset[] }> => {
     if (!nativeModule?.pickDocumentsAppending) throw new Error('Files is unavailable');
@@ -522,9 +530,9 @@ export const nativeCapabilities = {
   clearDocuments: async (ids: string[]): Promise<void> => {
     if (ids.length > 0) await nativeModule?.clearDocuments?.(ids);
   },
-  prepareDocument: async (sessionRef: string, id: string, fileRef: number) => {
-    if (!nativeModule?.prepareDocument) throw new Error('Files is unavailable');
-    return parseNativePreparationResult(await nativeModule.prepareDocument(sessionRef, id, fileRef));
+  prepareDocument: async (sessionRef: string, id: string, fileRef: number, verifyPreviousVersion: boolean) => {
+    if (!nativeModule?.prepareDocumentVersioned) throw new Error('Files is unavailable');
+    return parseNativePreparationResult(await nativeModule.prepareDocumentVersioned(sessionRef, id, fileRef, verifyPreviousVersion));
   },
   historyThumbnails: async (assetIds: string[]): Promise<{ assetId: string; jpegBase64: string }[]> => {
     if (!nativeModule?.historyThumbnails) return []; // Older installed clients / Expo Go.

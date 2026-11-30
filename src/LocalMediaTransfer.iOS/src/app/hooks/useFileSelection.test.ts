@@ -124,7 +124,7 @@ it('blocks a known empty file, retries only failed handles, and releases them wh
   expect(nativeCapabilities.clearDocuments).not.toHaveBeenCalled();
 
   act(() => hook.result.current.retryFailed(['two', 'unknown']));
-  expect(hook.result.current.review?.files).toEqual([files[1]]);
+  expect(hook.result.current.review?.files).toEqual([{ ...files[1], verifyPreviousVersion: true }]);
   expect(nativeCapabilities.clearDocuments).toHaveBeenCalledWith(['one']);
   hook.rerender({ screen: 'file-review', canSend: true });
   act(() => hook.result.current.cancel());

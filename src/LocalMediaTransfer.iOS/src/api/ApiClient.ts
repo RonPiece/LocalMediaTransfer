@@ -33,6 +33,8 @@ export class ServerEnvironmentMismatchError extends Error {
   }
 }
 
+type AuthenticationFailureReason = 'unauthorized' | 'receiver-trust-failed';
+
 type PingServerOptions = {
   notifyUnauthorized?: boolean;
 };
@@ -43,7 +45,7 @@ export class ApiClient {
   private token: string | null = null;
   private connectedServerVersion: string | null = null;
   private connectionFailureReason: string | null = null;
-  private authenticationFailureHandler: (() => void) | null = null;
+  private authenticationFailureHandler: ((reason: AuthenticationFailureReason) => void) | null = null;
 
   constructor(
     serverUrl?: string,
@@ -65,12 +67,12 @@ export class ApiClient {
     this.token = token;
   }
 
-  public setAuthenticationFailureHandler(handler: (() => void) | null) {
+  public setAuthenticationFailureHandler(handler: ((reason: AuthenticationFailureReason) => void) | null) {
     this.authenticationFailureHandler = handler;
   }
 
-  public notifyUnauthorized() {
-    this.authenticationFailureHandler?.();
+  public notifyUnauthorized(reason: AuthenticationFailureReason = 'unauthorized') {
+    this.authenticationFailureHandler?.(reason);
   }
 
   private async requireOk(response: Response, operation: string): Promise<Response> {

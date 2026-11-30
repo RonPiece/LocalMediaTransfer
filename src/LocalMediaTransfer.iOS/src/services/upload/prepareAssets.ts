@@ -72,11 +72,14 @@ export async function prepareAssetWindow({
     nativeCapabilities.available &&
     (assets[0]?.type === 'file' || typeof nativeCapabilities.prepareAssetWindow === 'function')
   ) {
-    const isDocument = assets[0]?.type === 'file';
+    const document = assets[0];
+    const isDocument = document?.type === 'file';
     let results: NativePreparationResult[];
     if (isDocument) {
       if (assets.length !== 1) throw new Error('Files uses one document per preparation window');
-      const result = await nativeCapabilities.prepareDocument(sessionRef, assets[0].id, startIndex + 1);
+      const result = await nativeCapabilities.prepareDocument(
+        sessionRef, document.id, startIndex + 1, document.verifyPreviousVersion === true,
+      );
       results = result ? [result] : [];
     } else {
       results = await nativeCapabilities.prepareAssetWindow(

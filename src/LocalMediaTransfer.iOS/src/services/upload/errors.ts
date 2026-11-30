@@ -51,6 +51,10 @@ export type TransferErrorCode =
   | 'document-not-file'
   | 'document-too-large'
   | 'document-storage-limit'
+  | 'document-provider-timeout'
+  | 'document-provider-busy'
+  | 'document-version-changed'
+  | 'document-reselect-required'
   | 'cancelled'
   | 'unexpected';
 
@@ -72,6 +76,10 @@ const userMessages: Record<TransferErrorCode, string> = {
   'document-unavailable': 'This file could not be read. Check access in Files or download it from its provider, then select it again.',
   'document-not-file': 'Select an individual file instead of a folder.',
   'document-too-large': 'This file exceeds the transfer size limit.',
+  'document-provider-timeout': 'The file provider stopped responding. Open or download the file in Files, then select it again.',
+  'document-provider-busy': 'File providers are still finishing earlier requests. Try again after they respond.',
+  'document-version-changed': 'This file changed since the previous attempt. Choose it again in Files to send the current version.',
+  'document-reselect-required': 'The previous attempt did not establish which version of this file to send. Choose it again in Files.',
   'document-storage-limit': 'There is not enough temporary space to prepare this file. Free some space and try again.',
   'file-empty': 'The selected item contains no transferable data.',
   'file-read-failed': 'The selected item could not be read.',

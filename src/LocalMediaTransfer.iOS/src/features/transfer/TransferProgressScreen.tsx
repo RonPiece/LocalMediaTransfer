@@ -97,7 +97,9 @@ export default function TransferProgressScreen({
   const retryIds = documents && isFinished
     ? resultList.flatMap(item => (
       item.status === 'error' && item.assetId && item.errorCode !== 'file-empty' &&
-      item.errorCode !== 'document-too-large' && item.errorCode !== 'document-not-file' ? [item.assetId] : []
+      item.errorCode !== 'document-too-large' && item.errorCode !== 'document-not-file' &&
+      item.errorCode !== 'document-provider-timeout' && item.errorCode !== 'document-reselect-required' &&
+      item.errorCode !== 'document-version-changed' ? [item.assetId] : []
     ))
     : [];
   const displayedTotalFiles = Math.max(

@@ -122,7 +122,7 @@ public final class LocalMediaTransferNativeModule: Module {
   private let uploader = NativeUploadService()
   @MainActor private lazy var documentPicker = TransferDocumentPicker()
   private let documentMetadataQueue = DispatchQueue(label: "lmt.document-metadata", qos: .utility)
-  private let documentQueue = DispatchQueue(label: "lmt.documents", qos: .utility)
+  private let documentPreparation = DocumentPreparationService()
   private let photoThumbnails = PhotoThumbnailService()
   private let thumbnailQueue = DispatchQueue(label: "lmt.history-thumbnails", qos: .utility)
 
@@ -220,7 +220,7 @@ public final class LocalMediaTransferNativeModule: Module {
     }.runOnQueue(.main)
 
     AsyncFunction("documentSize") { (id: String, promise: Promise) in
-      guard let url = MainActor.assumeIsolated({ self.documentPicker.source(for: id) }) else {
+      guard let url = MainActor.assumeIsolated({ self.documentPicker.source(for: id)?.url }) else {
         promise.resolve()
         return
       }
@@ -230,14 +230,13 @@ public final class LocalMediaTransferNativeModule: Module {
       }
     }.runOnQueue(.main)
 
-    AsyncFunction("prepareDocument") { (sessionRef: String, id: String, fileRef: Int, promise: Promise) in
+    AsyncFunction("prepareDocumentVersioned") {
+      (sessionRef: String, id: String, fileRef: Int, verifyPreviousVersion: Bool, promise: Promise) in
       let source = MainActor.assumeIsolated { self.documentPicker.source(for: id) }
-      let sessions = self.preparationSessions
-      self.documentQueue.async {
-        let result = DocumentPreparationService.prepare(
-          source: source, id: id, fileRef: fileRef, sessionRef: sessionRef,
-          sessions: sessions
-        )
+      self.documentPreparation.prepare(
+        source: source, id: id, fileRef: fileRef, sessionRef: sessionRef,
+        verifyPreviousVersion: verifyPreviousVersion, sessions: self.preparationSessions
+      ) { result in
         promise.resolve(result)
       }
     }.runOnQueue(.main)
