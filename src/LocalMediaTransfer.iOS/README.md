@@ -35,8 +35,9 @@ retain this SDK checkpoint.
 From Home, **Photos** opens the album picker and **Files** opens the iOS document
 picker in the installed app. Select individual files from On My iPhone, iCloud
 Drive, or another document provider, then review the receiver and file list
-before sending. Files requires a verified HTTPS receiver. The app stages files
-one at a time and applies the same duplicate and upload rules as Photos.
+before sending. You can add more files on review and retry eligible failures
+from the results screen. Files requires a verified HTTPS receiver. The app
+opens one provider file at a time and confirms duplicates with the receiver.
 
 ## Source structure
 

@@ -12,7 +12,7 @@ export type ThermalState = 'nominal' | 'fair' | 'serious' | 'critical';
 export type ThermalPolicy = 'monitor-only' | 'adaptive';
 export type PreparationMode = 'prepare-first' | 'streaming';
 export type TransferCompletionStatus = 'completed' | 'mixed' | 'cancelled' | 'fatal';
-export type PreparationActivity = 'preparing' | 'checking' | 'waiting' | 'complete';
+export type PreparationActivity = 'provider' | 'preparing' | 'checking' | 'waiting' | 'complete';
 export type DuplicateCheckStage = 'finding-matches' | 'checking-contents' | 'verifying-windows';
 
 export type PreparedUploadFile = {
@@ -221,6 +221,7 @@ export type UploadObserver = {
 };
 
 export type UploadOptions = {
+  retainDocumentHandles?: boolean;
   preparationMode: PreparationMode;
   thermalPolicy?: ThermalPolicy;
   skipExactDuplicates?: boolean;

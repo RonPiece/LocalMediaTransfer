@@ -1684,7 +1684,7 @@ void HttpServer::setupRoutes(CrowApp& app) {
                 initDurationMs = elapsedMilliseconds(initStarted);
                 if (!initialized) {
                     res.code = 409;
-                    res.body = json{{"error", "Receiver could not start this file. Restart its upload; if it still fails, check file-size limits, free space and folder access, and wait for other uploads to finish."}}.dump();
+                    res.body = json{{"error", "Receiver could not start this file. Restart its upload; if it still fails, check file-size limits, free space and folder access, and wait for other uploads to finish."}, {"code", "upload_start_failed"}}.dump();
                     addServerTiming(res, requestStarted, {{"decode", decodeDurationMs}, {"init", initDurationMs}});
                     return res;
                 }
@@ -1715,7 +1715,7 @@ void HttpServer::setupRoutes(CrowApp& app) {
                     res.body = json{{"error", "Upload is still finalizing"}}.dump();
                 } else {
                     res.code = 500;
-                    res.body = json{{"error", "Receiver could not write this file. Check free space and folder access, then restart its upload."}}.dump();
+                    res.body = json{{"error", "Receiver could not write this file. Check free space and folder access, then restart its upload."}, {"code", "receiver_save_failed"}}.dump();
                 }
                 addServerTiming(res, requestStarted, {{"decode", decodeDurationMs},
                     {"init", initDurationMs}, {"write", writeDurationMs}});
@@ -1764,7 +1764,7 @@ void HttpServer::setupRoutes(CrowApp& app) {
                     finalizeResult.disposition !=
                         FileFinalizeDisposition::Duplicate) {
                     res.code = 400;
-                    res.body = json{{"error", "Receiver could not finish saving this file. Check free space and folder access, then restart its upload."}}.dump();
+                    res.body = json{{"error", "Receiver could not finish saving this file. Check free space and folder access, then restart its upload."}, {"code", "receiver_save_failed"}}.dump();
                     addServerTiming(res, requestStarted, {{"write", writeDurationMs},
                         {"finalize", finalizeDurationMs}});
                     return res;

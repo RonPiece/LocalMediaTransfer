@@ -12,7 +12,7 @@ type ConcurrentTransferProgressProps = {
   totalFiles?: number;
   preparationComplete?: boolean;
   hasUploadStarted?: boolean;
-  phase?: 'preparing' | 'checking' | 'waiting' | 'uploading';
+  phase?: 'provider' | 'preparing' | 'checking' | 'waiting' | 'uploading';
   duplicateStage?: DuplicateCheckStage;
   includeAdditionalMediaComponents?: boolean;
   compact?: boolean;
@@ -46,9 +46,12 @@ export function ConcurrentTransferProgress({
     ? Math.max(0, Math.min(100, Math.floor((analyzedAssets / totalAssets) * 100)))
     : 0;
   const preparedLabel = documents ? 'files prepared' : 'media items analyzed';
+  const waitingForProvider = phase === 'provider';
   const preparationStatus = preparationComplete
     ? `${totalAssets.toLocaleString()} ${preparedLabel}`
-    : phase === 'checking'
+    : waitingForProvider
+      ? 'The provider may need to download this file.'
+      : phase === 'checking'
       ? duplicateText(duplicateStage)
       : `${analyzedAssets.toLocaleString()} of ${totalAssets.toLocaleString()} ${preparedLabel}`;
   const transferIsExplicitlyWaiting = hasUploadStarted === false;
@@ -72,7 +75,7 @@ export function ConcurrentTransferProgress({
         </View>
         <View className="flex-1 ml-3 min-w-0">
           <View className="flex-row items-center justify-between">
-            <Text className="text-on-surface dark:text-on-surface-dark text-[15px] font-semibold">{documents ? 'Preparing files' : 'Preparing media'}</Text>
+            <Text className="text-on-surface dark:text-on-surface-dark text-[15px] font-semibold">{waitingForProvider ? 'Opening file from provider…' : documents ? 'Preparing files' : 'Preparing media'}</Text>
             <Text
               className="text-success dark:text-success-dark text-[14px] font-bold ml-3"
               style={{ fontVariant: ['tabular-nums'] }}
@@ -83,7 +86,7 @@ export function ConcurrentTransferProgress({
           <Text
             className="text-on-surface-variant dark:text-on-surface-variant-dark text-[12px] mt-0.5"
             style={{ fontVariant: ['tabular-nums'] }}
-            numberOfLines={1}
+            numberOfLines={waitingForProvider ? undefined : 1}
           >
             {preparationStatus}
           </Text>

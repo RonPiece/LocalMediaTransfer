@@ -1,3 +1,4 @@
+import { isNativeUploadFailureCode, type NativeUploadFailureCode } from './upload/errors';
 import type { DocumentAsset } from './upload/TransferAsset';
 import { NativeEvents, nativeEventRecord, parseNativeProgressEvent } from './nativeEvents';
 import { EventEmitter, requireNativeModule } from 'expo';
@@ -48,7 +49,7 @@ export interface NativeUploadSuccessResult {
 
 export interface NativeUploadFailureResult {
   status: 'failed';
-  errorCode: 'unauthorized' | 'server-rejected';
+  errorCode: NativeUploadFailureCode;
   httpStatus: number;
   bytesSent: number;
   transferFilename: string;
@@ -175,7 +176,7 @@ export interface NativeHttpResponse {
 }
 
 interface LocalMediaTransferNativeModule {
-  pickDocuments?(): Promise<unknown>;
+  pickDocumentsAppending?(existingIds: string[]): Promise<unknown>;
   documentSize?(id: string): Promise<unknown>;
   clearDocuments?(ids: string[]): Promise<void>;
   prepareDocument?(sessionRef: string, id: string, fileRef: number): Promise<unknown>;
@@ -385,10 +386,7 @@ export function parseNativeUploadResult(value: unknown): NativeUploadResult {
     ? result.transferFilename
     : '';
   if (result.status === 'failed') {
-    const errorCode = result.errorCode === 'unauthorized' ||
-      result.errorCode === 'server-rejected'
-      ? result.errorCode
-      : null;
+    const errorCode = isNativeUploadFailureCode(result.errorCode) ? result.errorCode : null;
     const httpStatus = typeof result.httpStatus === 'number'
       ? result.httpStatus
       : 0;
@@ -496,12 +494,12 @@ let controlRequestSequence = 0;
 
 export const nativeCapabilities = {
   available: nativeModule !== null,
-  filesAvailable: typeof nativeModule?.pickDocuments === 'function' &&
+  filesAvailable: typeof nativeModule?.pickDocumentsAppending === 'function' &&
     typeof nativeModule?.prepareDocument === 'function' &&
     typeof nativeModule?.clearDocuments === 'function',
-  pickDocuments: async (): Promise<{ status: 'selected' | 'cancelled' | 'too-many'; items: DocumentAsset[] }> => {
-    if (!nativeModule?.pickDocuments) throw new Error('Files is unavailable');
-    const result = nativeEventRecord(await nativeModule.pickDocuments());
+  pickDocuments: async (existingIds: string[] = []): Promise<{ status: 'selected' | 'cancelled' | 'too-many'; items: DocumentAsset[] }> => {
+    if (!nativeModule?.pickDocumentsAppending) throw new Error('Files is unavailable');
+    const result = nativeEventRecord(await nativeModule.pickDocumentsAppending(existingIds));
     if (result.status === 'cancelled' || result.status === 'too-many') {
       return { status: result.status, items: [] };
     }

@@ -6,30 +6,39 @@ import { Ionicons } from '@expo/vector-icons';
 import { PrimaryButton, ScreenHeader } from '@/components/ui';
 import { formatBytes } from '@/features/transfer/transferPresentation';
 import { nativeCapabilities } from '@/services/NativeCapabilities';
-import type { DocumentAsset } from '@/services/upload/TransferAsset';
+import { documentSizeBlocker, type DocumentAsset } from '@/services/upload/TransferAsset';
 import { useThemePalette } from '@/theme';
 
 type Props = {
   files: DocumentAsset[];
   receiver: string;
   connected: boolean;
+  isPicking: boolean;
+  onAdd: () => void;
+  onSize: (id: string, size: number) => void;
   onRemove: (id: string) => void;
   onRetry: () => void;
   onCancel: () => void;
   onSend: () => void;
 };
 
-function FileReviewRow({ item, onRemove }: { item: DocumentAsset; onRemove: Props['onRemove'] }) {
+function FileReviewRow({ item, onRemove, onSize, disabled }: {
+  item: DocumentAsset;
+  onRemove: Props['onRemove'];
+  onSize: Props['onSize'];
+  disabled: boolean;
+}) {
   const palette = useThemePalette();
-  const [size, setSize] = React.useState(item.size);
+  const { size } = item;
+  const blocker = documentSizeBlocker(size);
   React.useEffect(() => {
     if (item.size !== undefined) return;
     let active = true;
     void nativeCapabilities.documentSize(item.id).then(value => {
-      if (active) setSize(value);
+      if (active && value !== undefined) onSize(item.id, value);
     }).catch(() => undefined);
     return () => { active = false; };
-  }, [item.id, item.size]);
+  }, [item.id, item.size, onSize]);
 
   return (
     <View className="flex-row items-center border-b border-separator dark:border-separator-dark py-2">
@@ -39,10 +48,16 @@ function FileReviewRow({ item, onRemove }: { item: DocumentAsset; onRemove: Prop
         {size !== undefined && (
           <Text className="text-on-surface-variant dark:text-on-surface-variant-dark">{formatBytes(size)}</Text>
         )}
+        {blocker && (
+          <Text className="text-error dark:text-error-dark mt-1">
+            {blocker === 'file-empty' ? 'Empty file' : 'File exceeds the size limit'}
+          </Text>
+        )}
       </View>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={`Remove ${item.filename}`}
+        disabled={disabled}
         className="min-w-[44px] min-h-[44px] items-center justify-center"
         onPress={() => onRemove(item.id)}
       >
@@ -52,7 +67,10 @@ function FileReviewRow({ item, onRemove }: { item: DocumentAsset; onRemove: Prop
   );
 }
 
-export default function FileReviewScreen({ files, receiver, connected, onRemove, onRetry, onCancel, onSend }: Props) {
+export default function FileReviewScreen({
+  files, receiver, connected, isPicking, onAdd, onSize, onRemove, onRetry, onCancel, onSend,
+}: Props) {
+  const hasBlockedFiles = files.some(file => documentSizeBlocker(file.size));
   return (
     <SafeAreaView className="flex-1 bg-background dark:bg-background-dark">
       <ScreenHeader title="Review files" subtitle={`To ${receiver}`} icon="folder-outline" />
@@ -62,10 +80,10 @@ export default function FileReviewScreen({ files, receiver, connected, onRemove,
         contentContainerStyle={{ paddingHorizontal: 20 }}
         ListEmptyComponent={
           <Text className="py-6 text-on-surface-variant dark:text-on-surface-variant-dark">
-            No files selected. Go back to choose files.
+            No files selected.
           </Text>
         }
-        renderItem={({ item }) => <FileReviewRow item={item} onRemove={onRemove} />}
+        renderItem={({ item }) => <FileReviewRow item={item} onRemove={onRemove} onSize={onSize} disabled={isPicking} />}
       />
       <View className="px-5 pt-3">
         {!connected && (
@@ -75,13 +93,28 @@ export default function FileReviewScreen({ files, receiver, connected, onRemove,
             </Text>
           </Pressable>
         )}
+        {hasBlockedFiles && (
+          <Text className="mb-2 text-error dark:text-error-dark">
+            Remove files with errors before sending.
+          </Text>
+        )}
+        <Pressable
+          accessibilityRole="button"
+          disabled={isPicking}
+          onPress={onAdd}
+          className="min-h-[44px] items-center justify-center mb-2"
+        >
+          <Text className="text-primary dark:text-primary-dark font-semibold">
+            {isPicking ? 'Opening Files…' : files.length ? 'Add more files' : 'Choose files'}
+          </Text>
+        </Pressable>
         <PrimaryButton
           title={files.length ? `Send ${files.length} ${files.length === 1 ? 'file' : 'files'}` : 'Send'}
           icon="arrow-up-outline"
-          disabled={!connected || files.length === 0}
+          disabled={!connected || files.length === 0 || isPicking || hasBlockedFiles}
           onPress={onSend}
         />
-        <Pressable accessibilityRole="button" onPress={onCancel} className="min-h-[44px] items-center justify-center mt-2">
+        <Pressable accessibilityRole="button" onPress={onCancel} disabled={isPicking} className="min-h-[44px] items-center justify-center mt-2">
           <Text className="text-primary dark:text-primary-dark font-semibold">Cancel</Text>
         </Pressable>
       </View>

@@ -1643,6 +1643,42 @@ describe('UploadManager Integration', () => {
     expect(observer.onComplete).not.toHaveBeenCalled();
   });
 
+
+  it('uploads the next identical document if the first failed and the receiver has no saved copy', async () => {
+    (nativeCapabilities as NativeCapabilitiesHarness).available = true;
+    const docs = ['first', 'second'].map(id => ({ type: 'file' as const, id, filename: 'example.pdf' }));
+    jest.mocked(nativeCapabilities.prepareDocument).mockImplementation(async (_session, id, fileRef) => ({
+      fileRef, assetId: id, variantId: id, mediaRole: 'document',
+      originalFilename: 'example.pdf', componentSemantics: 'primary',
+      status: 'ready', temporary: true, sizeBytes: 1024, localUri: `file:///temporary/${id}`,
+      transferFilename: 'example.pdf', materializationPath: 'document-copy',
+      materializationDurationMs: 1, temporaryBytesWritten: 1024,
+    }));
+    for (const id of ['first', 'second']) {
+      jest.mocked(api.preflightCheck).mockResolvedValueOnce({ files: [{ id, action: 'hash_required' }] });
+      jest.mocked(api.preflightVerify).mockResolvedValueOnce({ files: [{ id, action: 'upload' }] });
+      jest.mocked(nativeCapabilities.hashPreparedFiles).mockResolvedValueOnce([{
+        variantId: id, status: 'success', sha256: 'a'.repeat(64), bytesRead: 1024, durationMs: 1, cacheHit: false,
+      }]);
+    }
+    (nativeCapabilities.uploadFile as jest.Mock)
+      .mockResolvedValueOnce({ status: 'failed', errorCode: 'receiver-save-failed', httpStatus: 500, bytesSent: 0 })
+      .mockResolvedValueOnce({ status: 'success', skipped: false, bytesSent: 1024, retryCount: 0 });
+    const observer = { onComplete: jest.fn(), onError: jest.fn(), onProgress: jest.fn(), onFileStatusChange: jest.fn() };
+    await manager.uploadFilesConcurrent(docs, observer, { preparationMode: 'streaming', retainDocumentHandles: true });
+
+    expect(nativeCapabilities.uploadFile).toHaveBeenCalledTimes(2);
+    expect(observer.onProgress).toHaveBeenCalledWith(expect.objectContaining({ preparationActivity: 'provider' }));
+    expect(observer.onFileStatusChange).toHaveBeenCalledWith(expect.objectContaining({
+      assetId: 'first', status: 'error', errorCode: 'receiver-save-failed',
+      message: expect.stringContaining('free space and write access'),
+    }));
+    expect(observer.onComplete).toHaveBeenCalledWith(expect.objectContaining({
+      uploadedFiles: 1, failedFiles: 1, skippedFiles: 0,
+    }));
+    expect(nativeCapabilities.clearDocuments).not.toHaveBeenCalled();
+  });
+
 });
 
 describe('prepareAssetsForUpload filename resolution', () => {

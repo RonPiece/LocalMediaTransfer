@@ -71,9 +71,12 @@ final class NativeUploadService {
     for index in 0..<totalChunks {
       if isCancelled { throw serviceError("Upload cancelled") }
       let readStarted = Date()
-      let data = try handle.read(
-        upToCount: Int(min(chunkSize, size - sent))
-      ) ?? Data()
+      let expectedBytes = Int(min(chunkSize, size - sent))
+      guard let data = try? handle.read(upToCount: expectedBytes), data.count == expectedBytes else {
+        return failedResult(
+          code: "file-read-failed", bytesSent: sent, statusCode: 0, transferFilename: transferFilename
+        )
+      }
       fileReadDurationMs += Date().timeIntervalSince(readStarted) * 1000
       peakResidentMemoryBytes = max(peakResidentMemoryBytes, residentMemoryBytes())
       var request = URLRequest(url: endpointUrl)
@@ -96,7 +99,6 @@ final class NativeUploadService {
         request.setValue(token, forHTTPHeaderField: "X-Upload-Token")
       }
 
-      var lastError: Error?
       for attempt in 0...2 {
         do {
           if isCancelled { throw serviceError("Upload cancelled") }
@@ -113,7 +115,7 @@ final class NativeUploadService {
           httpRequestDurationMs += Date().timeIntervalSince(requestStarted) * 1000
           guard let http = response as? HTTPURLResponse else {
             return failedResult(
-              code: "server-rejected",
+              code: "invalid-receiver-response",
               bytesSent: sent,
               statusCode: 0,
               transferFilename: transferFilename
@@ -128,15 +130,16 @@ final class NativeUploadService {
             )
           }
           if !(200..<300).contains(http.statusCode) {
-            if http.statusCode >= 500 {
-              throw serviceError("Temporary desktop response failure")
+            let code = receiverFailureCode(status: http.statusCode, body: body)
+            if http.statusCode < 500 || attempt == 2 || code == "receiver-storage-unavailable" {
+              return failedResult(
+                code: code,
+                bytesSent: sent,
+                statusCode: http.statusCode,
+                transferFilename: transferFilename
+              )
             }
-            return failedResult(
-              code: "server-rejected",
-              bytesSent: sent,
-              statusCode: http.statusCode,
-              transferFilename: transferFilename
-            )
+            throw serviceError("Temporary desktop response failure")
           }
           finalBody = body
           if let metrics =
@@ -150,12 +153,19 @@ final class NativeUploadService {
             peakResidentMemoryBytes,
             residentMemoryBytes()
           )
-          lastError = nil
           break
         } catch {
-          lastError = error
           if isCancelled {
             throw serviceError("Upload cancelled")
+          }
+          let code = uploadTransportFailureCode(error)
+          if attempt == 2 || code == "receiver-trust-failed" {
+            return failedResult(
+              code: code,
+              bytesSent: sent,
+              statusCode: 0,
+              transferFilename: transferFilename
+            )
           }
           if attempt < 2 {
             retryCount += 1
@@ -165,7 +175,6 @@ final class NativeUploadService {
           }
         }
       }
-      if let lastError { throw lastError }
       sent += UInt64(data.count)
       let eventAt = Date()
       let isFinal = sent >= size
@@ -251,6 +260,39 @@ final class NativeUploadService {
     cancellationLock.lock()
     activeTasks.removeValue(forKey: task.taskIdentifier)
     cancellationLock.unlock()
+  }
+
+  private func receiverFailureCode(status: Int, body: Data) -> String {
+    // Match only known protocol codes. Do not forward arbitrary response text.
+    let response = body.count <= 16 * 1024
+      ? (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+      : nil
+    switch (status, response?["code"] as? String) {
+    case (409, "filename_conflict"): return "filename-conflict"
+    case (409, "upload_start_failed"): return "receiver-start-failed"
+    case (400, "receiver_save_failed"), (500, "receiver_save_failed"): return "receiver-save-failed"
+    case (507, _): return "receiver-storage-unavailable"
+    case (413, _): return "receiver-limit"
+    case (500...599, _): return "receiver-unavailable"
+    default: return "server-rejected"
+    }
+  }
+
+  private func uploadTransportFailureCode(_ error: Error) -> String {
+    let failure = error as NSError
+    if failure.domain == "LocalMediaTransfer.HTTP" { return "receiver-trust-failed" }
+    guard failure.domain == NSURLErrorDomain else { return "upload-failed" }
+    switch URLError.Code(rawValue: failure.code) {
+    case .timedOut: return "request-timeout"
+    case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
+        .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid:
+      return "receiver-trust-failed"
+    case .notConnectedToInternet, .networkConnectionLost, .cannotConnectToHost,
+        .cannotFindHost, .dnsLookupFailed, .dataNotAllowed:
+      return "receiver-unreachable"
+    case .badServerResponse: return "invalid-receiver-response"
+    default: return "upload-failed"
+    }
   }
 
   private func failedResult(

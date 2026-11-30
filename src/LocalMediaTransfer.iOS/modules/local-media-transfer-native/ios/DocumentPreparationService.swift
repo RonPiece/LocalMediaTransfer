@@ -8,12 +8,14 @@ final class TransferDocumentPicker: NSObject, UIDocumentPickerDelegate {
   // Picker presentation and selection handles belong to the main queue.
   private var pickerPromise: Promise?
   private var selections: [String: URL] = [:]
-  func present(from controller: UIViewController?, promise: Promise) {
+  private var existingIds: [String] = []
+
+  func present(from controller: UIViewController?, retaining ids: [String], promise: Promise) {
     guard pickerPromise == nil, let controller, !controller.isBeingDismissed, controller.viewIfLoaded?.window != nil else {
       promise.reject("DOCUMENT_PICKER_UNAVAILABLE", "Files could not be opened.")
       return
     }
-    selections.removeAll()
+    existingIds = ids
     let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: false)
     picker.allowsMultipleSelection = true
     picker.isModalInPresentation = true
@@ -27,9 +29,9 @@ final class TransferDocumentPicker: NSObject, UIDocumentPickerDelegate {
   }
 
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-    var seen = Set<URL>()
+    var seen = Set(existingIds.compactMap { selections[$0]?.standardizedFileURL })
     let unique = urls.filter { seen.insert($0.standardizedFileURL).inserted }
-    guard unique.count <= TransferLimits.MaxQueuedFiles else {
+    guard unique.count <= TransferLimits.MaxQueuedFiles - existingIds.count else {
       finish(status: "too-many")
       return
     }
@@ -49,6 +51,7 @@ final class TransferDocumentPicker: NSObject, UIDocumentPickerDelegate {
   private func finish(status: String, items: [[String: Any]] = []) {
     let promise = pickerPromise
     pickerPromise = nil
+    existingIds = []
     promise?.resolve(["status": status, "items": items])
   }
 
@@ -60,9 +63,6 @@ final class TransferDocumentPicker: NSObject, UIDocumentPickerDelegate {
     selections[id]
   }
 
-  func take(_ id: String) -> URL? {
-    selections.removeValue(forKey: id)
-  }
 }
 
 enum DocumentPreparationService {
@@ -74,7 +74,12 @@ enum DocumentPreparationService {
   static func sizeHint(for source: URL) -> Int? {
     let scoped = source.startAccessingSecurityScopedResource()
     defer { if scoped { source.stopAccessingSecurityScopedResource() } }
-    return try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize
+    guard let metadata = try? source.resourceValues(forKeys: [
+      .fileSizeKey, .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey,
+    ]), metadata.isUbiquitousItem != true || metadata.ubiquitousItemDownloadingStatus != .notDownloaded else {
+      return nil
+    }
+    return metadata.fileSize
   }
 
   static func prepare(

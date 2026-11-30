@@ -29,7 +29,10 @@ export type NavigationProps = {
     available: boolean;
     connected: boolean;
     review: { files: DocumentAsset[]; receiver: string } | null;
+    isPicking: boolean;
     onOpen: () => void;
+    onSize: (id: string, size: number) => void;
+    onRetryFailed: (ids: string[]) => void;
     onRemove: (id: string) => void;
     onCancel: () => void;
     onSend: () => void;
@@ -176,6 +179,9 @@ export default function AppNavigator({ navigation, connection, preferences, disc
             files={navigation.files.review.files}
             receiver={navigation.files.review.receiver}
             connected={navigation.files.connected}
+            isPicking={navigation.files.isPicking}
+            onAdd={navigation.files.onOpen}
+            onSize={navigation.files.onSize}
             onRemove={navigation.files.onRemove}
             onRetry={connection.onRetryConnection}
             onCancel={navigation.files.onCancel}
@@ -247,7 +253,9 @@ export default function AppNavigator({ navigation, connection, preferences, disc
                 />
               )}
               {navigation.appState === 'transfer' && (
-                <TransferProgressScreen assets={navigation.selectedAssets} preparationMode={preferences.preparationMode} skipExactDuplicates={preferences.skipExactDuplicates} includeAdditionalMediaComponents={preferences.includeAdditionalMediaComponents} onCancel={navigation.onCancelTransfer} onComplete={navigation.onCompleteTransfer} onTerminalStateChange={handleTerminalStateChange} />
+                <TransferProgressScreen assets={navigation.selectedAssets} preparationMode={preferences.preparationMode} skipExactDuplicates={preferences.skipExactDuplicates} includeAdditionalMediaComponents={preferences.includeAdditionalMediaComponents} onCancel={navigation.onCancelTransfer} onComplete={navigation.onCompleteTransfer} onTerminalStateChange={handleTerminalStateChange}
+                  onRetryFailedFiles={navigation.files?.onRetryFailed}
+                />
               )}
             </Animated.View>
             <BottomTabBar activeTab={activeTab} onSelect={selectTab} locked={navigation.appState === 'transfer' && !transferFinished} />

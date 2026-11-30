@@ -2,7 +2,7 @@ import React from 'react';
 import { Alert } from 'react-native';
 import * as ReactNative from 'react-native';
 import tokens from '@/theme/tokens.json';
-import { render, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, fireEvent, waitFor } from '@testing-library/react-native';
 import TransferProgressScreen, { transferProgressLayout } from './TransferProgressScreen';
 import { uploadManager } from '@/services/UploadManager';
 import { TransferProgressRing } from './components/TransferProgressRing';
@@ -90,6 +90,29 @@ describe('TransferProgressScreen', () => {
     expect(uploadManager.cancel).toHaveBeenCalled();
     expect(mockOnCancel).toHaveBeenCalled();
     await waitFor(() => expect(getByText('Done')).toBeTruthy());
+  });
+
+  it('shows provider wait and keeps Files on the transfer screen until cancellation settles', async () => {
+    const document = { id: 'doc', type: 'file' as const, filename: 'example.pdf' };
+    const onCancel = jest.fn();
+    let settle!: () => void;
+    (uploadManager.uploadFilesConcurrent as jest.Mock).mockImplementation((_assets, observer) => {
+      observer.onProgress({
+        currentAsset: document, bytesSent: 0, totalBytes: 0, currentIndex: 1,
+        acknowledgedMediaBytes: 0, plannedUploadMediaBytes: 0, rateSampledAt: 0,
+        status: 'preparing', preparationActivity: 'provider', currentMediaMBps: 0,
+      });
+      return new Promise<void>(resolve => { settle = resolve; });
+    });
+    const screen = render(<TransferProgressScreen assets={[document]} onCancel={onCancel} onComplete={jest.fn()} />);
+
+    expect(await screen.findByText('Opening file from provider…')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Cancel Transfer' }));
+    expect(screen.getByText('Cancelling…')).toBeTruthy();
+    expect(onCancel).not.toHaveBeenCalled();
+
+    await act(async () => { settle(); });
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
   it('marks unfinished files failed when the upload manager reports an asynchronous fatal error', async () => {

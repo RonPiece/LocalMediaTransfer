@@ -33,6 +33,7 @@ interface TransferProgressScreenProps {
   skipExactDuplicates?: boolean;
   includeAdditionalMediaComponents?: boolean;
   onTerminalStateChange?: (finished: boolean) => void;
+  onRetryFailedFiles?: (ids: string[]) => void;
 }
 
 const ActiveTransferKeepAwake = React.memo(function ActiveTransferKeepAwake() {
@@ -48,6 +49,7 @@ export default function TransferProgressScreen({
   skipExactDuplicates = true,
   includeAdditionalMediaComponents = false,
   onTerminalStateChange,
+  onRetryFailedFiles,
 }: TransferProgressScreenProps) {
   const documents = assets[0]?.type === 'file';
   const palette = useThemePalette();
@@ -59,6 +61,8 @@ export default function TransferProgressScreen({
     etaText,
     completionSummary,
     isFinished,
+    isCancelling,
+    transferSettled,
     phase,
     hasUploadStarted,
     preparedFiles,
@@ -78,6 +82,7 @@ export default function TransferProgressScreen({
   } = useTransferController({
     assets,
     onCancel,
+    retainDocumentHandles: documents && !!onRetryFailedFiles,
     preparationMode,
     skipExactDuplicates,
     includeAdditionalMediaComponents,
@@ -89,6 +94,12 @@ export default function TransferProgressScreen({
   const skipCount = summary.skipped;
   const successCount = summary.success;
   const processedCount = successCount + skipCount + errorCount;
+  const retryIds = documents && isFinished
+    ? resultList.flatMap(item => (
+      item.status === 'error' && item.assetId && item.errorCode !== 'file-empty' &&
+      item.errorCode !== 'document-too-large' && item.errorCode !== 'document-not-file' ? [item.assetId] : []
+    ))
+    : [];
   const displayedTotalFiles = Math.max(
     completionSummary?.expandedFiles ?? totalTransferFiles,
     processedCount,
@@ -126,9 +137,10 @@ export default function TransferProgressScreen({
   }, [setShowAllResults, setShowOnlyErrors]);
   const closeResultsModal = React.useCallback(() => setShowAllResults(false), [setShowAllResults]);
 
+  const canLeaveResults = isFinished && (!documents || !onRetryFailedFiles || transferSettled);
   React.useEffect(() => {
-    onTerminalStateChange?.(isFinished);
-  }, [isFinished, onTerminalStateChange]);
+    onTerminalStateChange?.(canLeaveResults);
+  }, [canLeaveResults, onTerminalStateChange]);
 
   return (
     <View className="flex-1 bg-background dark:bg-background-dark">
@@ -228,12 +240,15 @@ export default function TransferProgressScreen({
         {!isFinished && (
           <View className={compactHeight ? 'mt-2' : 'mt-4'}>
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ disabled: isCancelling, busy: isCancelling }}
+            disabled={isCancelling}
             onPress={cancelTransfer}
             activeOpacity={actionAppearance(palette, 'destructive').activeOpacity}
             className="w-full h-14 rounded-xl items-center justify-center flex-row bg-error-soft dark:bg-error-soft-dark border border-border dark:border-border-dark"
           >
             <Ionicons name="close-circle-outline" size={20} color={palette.error} />
-            <Text className="text-error dark:text-error-dark text-lg font-semibold ml-2">{transferText.cancelTransfer}</Text>
+            <Text className="text-error dark:text-error-dark text-lg font-semibold ml-2">{isCancelling ? 'Cancelling…' : transferText.cancelTransfer}</Text>
           </TouchableOpacity>
           </View>
         )}
@@ -241,9 +256,22 @@ export default function TransferProgressScreen({
 
       {isFinished && (
         <View testID="transfer-completion-footer" style={[styles.footer, { backgroundColor: palette.surface, borderTopColor: palette.separator }]}>
+          {!!retryIds.length && onRetryFailedFiles && (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !transferSettled }}
+              disabled={!transferSettled}
+              onPress={() => onRetryFailedFiles(retryIds)}
+              className="min-h-[44px] items-center justify-center mb-2"
+            >
+              <Text className="text-primary dark:text-primary-dark font-semibold">Retry failed files</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel={transferText.done}
+            accessibilityState={{ disabled: !canLeaveResults }}
+            disabled={!canLeaveResults}
             onPress={onComplete}
             activeOpacity={actionAppearance(palette, 'primary').activeOpacity}
             style={[styles.doneButton, actionAppearance(palette, 'primary').container]}

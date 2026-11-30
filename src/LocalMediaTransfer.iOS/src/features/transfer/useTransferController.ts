@@ -21,12 +21,14 @@ type UploadProgress = GlobalProgress;
 export function useTransferController({
   assets,
   onCancel,
+  retainDocumentHandles = false,
   preparationMode = 'prepare-first',
   skipExactDuplicates = true,
   includeAdditionalMediaComponents = false,
 }: {
   assets: TransferAsset[];
   onCancel: () => void;
+  retainDocumentHandles?: boolean;
   preparationMode?: PreparationMode;
   skipExactDuplicates?: boolean;
   includeAdditionalMediaComponents?: boolean;
@@ -34,8 +36,13 @@ export function useTransferController({
   const [currentProgress, setCurrentProgress] = React.useState<TransferProgress | null>(null);
   const [completionSummary, setCompletionSummary] = React.useState<UploadSummary | null>(null);
   const [isFinished, setIsFinished] = React.useState(false);
+  const [isCancelling, setIsCancelling] = React.useState(false);
+  const [transferSettled, setTransferSettled] = React.useState(false);
+  const transferTask = React.useRef<Promise<void> | null>(null);
+  const cancelling = React.useRef(false);
+  const documents = assets[0]?.type === 'file';
   const [phase, setPhase] = React.useState<
-    'preparing' | 'checking' | 'waiting' | 'uploading'
+    'provider' | 'preparing' | 'checking' | 'waiting' | 'uploading'
   >('preparing');
   const [hasUploadStarted, setHasUploadStarted] = React.useState(false);
   const [queueCatchUpVisible, setQueueCatchUpVisible] = React.useState(false);
@@ -168,6 +175,10 @@ export function useTransferController({
         return;
       }
       updateQueueWaiting(false);
+      if (prog.preparationActivity === 'provider') {
+        setPhase('provider');
+        return;
+      }
       if (
         (prog.preparationActivity === 'checking' || prog.status === 'checking') &&
         prog.preparationComplete !== true
@@ -329,14 +340,19 @@ export function useTransferController({
           thermalPolicy: 'monitor-only',
           skipExactDuplicates,
           includeAdditionalMediaComponents,
+          ...(retainDocumentHandles ? { retainDocumentHandles: true } : {}),
         },
       );
     };
 
     beginMetrics(() => isActive() && !finished);
-    void startTransfer().catch(reportFatalError);
+    const task = startTransfer().catch(reportFatalError).finally(() => {
+      if (active && retainDocumentHandles) setTransferSettled(true);
+    });
+    transferTask.current = task;
     return () => {
       active = false;
+      transferTask.current = null;
       callbacksEnabledRef.current = false;
       pendingProgress = null;
       if (uiTimer) clearTimeout(uiTimer);
@@ -354,24 +370,38 @@ export function useTransferController({
     preparationMode,
     skipExactDuplicates,
     includeAdditionalMediaComponents,
+    retainDocumentHandles,
   ]);
 
   const cancelTransfer = React.useCallback(() => {
+    if (cancelling.current) return;
+    cancelling.current = true;
     callbacksEnabledRef.current = false;
     if (uiTimerRef.current) clearTimeout(uiTimerRef.current);
     uiTimerRef.current = null;
     queueNoticeRef.current?.dispose();
     cancelMetrics();
+    const task = transferTask.current;
+    if (documents && task) {
+      setIsCancelling(true);
+      uploadManager.cancel();
+      void task.then(() => {
+        if (transferTask.current === task) onCancel();
+      });
+      return;
+    }
     setIsFinished(true);
     uploadManager.cancel();
     onCancel();
-  }, [onCancel, cancelMetrics]);
+  }, [documents, onCancel, cancelMetrics]);
 
   return {
     currentProgress,
     ...metrics,
     completionSummary,
     isFinished,
+    isCancelling,
+    transferSettled,
     phase,
     hasUploadStarted,
     queueCatchUpVisible,

@@ -209,9 +209,9 @@ public final class LocalMediaTransferNativeModule: Module {
       })
     }
 
-    AsyncFunction("pickDocuments") { (promise: Promise) in
+    AsyncFunction("pickDocumentsAppending") { (ids: [String], promise: Promise) in
       MainActor.assumeIsolated {
-        self.documentPicker.present(from: self.appContext?.utilities?.currentViewController(), promise: promise)
+        self.documentPicker.present(from: self.appContext?.utilities?.currentViewController(), retaining: ids, promise: promise)
       }
     }.runOnQueue(.main)
 
@@ -231,7 +231,7 @@ public final class LocalMediaTransferNativeModule: Module {
     }.runOnQueue(.main)
 
     AsyncFunction("prepareDocument") { (sessionRef: String, id: String, fileRef: Int, promise: Promise) in
-      let source = MainActor.assumeIsolated { self.documentPicker.take(id) }
+      let source = MainActor.assumeIsolated { self.documentPicker.source(for: id) }
       let sessions = self.preparationSessions
       self.documentQueue.async {
         let result = DocumentPreparationService.prepare(

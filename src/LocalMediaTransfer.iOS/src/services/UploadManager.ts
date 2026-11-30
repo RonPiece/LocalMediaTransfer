@@ -18,6 +18,7 @@ import {
 import {
   TransferFailure,
   transferErrorMessage,
+  nativeUploadFailureStages,
   transferFailure,
 } from './upload/errors';
 import { prepareAssetWindow } from './upload/prepareAssets';
@@ -116,7 +117,11 @@ export class UploadManager {
       onThermalStateChange,
     } = observer;
     if (this.isRunning) {
-      onError(new Error('A transfer is already running.'));
+      if (!options.retainDocumentHandles) {
+        const ids = assets.filter(asset => asset.type === 'file').map(asset => asset.id);
+        if (ids.length) await nativeCapabilities.clearDocuments(ids).catch(() => undefined);
+      }
+      onError(new Error('Please wait for the current transfer to finish or cancel, then try again.'));
       return;
     }
 
@@ -410,7 +415,7 @@ export class UploadManager {
             const windowAssets = assets.slice(startIndex, startIndex + preparationPolicy.windowSize);
             diagnostics.beginWindow(windowIndex, windowAssets.length);
             if (documents && windowAssets[0]) {
-              preparationActivity = 'preparing';
+              preparationActivity = 'provider';
               onProgress({
                 ...progressFor({ asset: windowAssets[0], windowIndex, transferFilename: windowAssets[0].filename }, 'preparing'),
                 currentIndex: startIndex + 1,
@@ -456,6 +461,7 @@ export class UploadManager {
               },
             });
             if (!window) return false;
+            if (documents) preparationActivity = 'preparing';
 
             preparedFiles += windowAssets.length;
             readyFiles += window.files.length;
@@ -500,7 +506,9 @@ export class UploadManager {
               sessionRef,
               fileInfos: window.files,
               shouldSkipDuplicates: duplicatePolicy.shouldSkipDuplicates,
-              outgoingHashes,
+              // A later document can be skipped only on a fresh receiver confirmation,
+              // including when an earlier identical upload did not finish.
+              outgoingHashes: documents ? undefined : outgoingHashes,
               onCheckingProgress: duplicateProgress => {
                 const current = window.files[Math.min(
                   duplicateProgress.completed,
@@ -822,7 +830,7 @@ export class UploadManager {
                       result.httpStatus,
                     );
                   }
-                  throw new TransferFailure('server', 'server-rejected');
+                  throw new TransferFailure(nativeUploadFailureStages[result.errorCode], result.errorCode);
                 }
                 serverSkipped = result.skipped;
                 sentFilename = result.transferFilename || transferFilename;
@@ -1186,7 +1194,7 @@ export class UploadManager {
       } catch {
         // Native teardown is retried by the preparation service on its next session.
       }
-      if (documents) {
+      if (documents && !options.retainDocumentHandles) {
         await nativeCapabilities.clearDocuments(assets.map(asset => asset.id)).catch(() => undefined);
       }
       try {
