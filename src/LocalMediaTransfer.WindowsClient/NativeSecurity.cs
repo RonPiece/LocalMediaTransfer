@@ -9,6 +9,8 @@ namespace LocalMediaTransfer.WindowsClient;
 
 public static class NativeSecurity
 {
+    internal const int MaxControlResponseBytes = 16 * 1024;
+
     public static string GenerateHex(int byteCount) =>
         Convert.ToHexString(RandomNumberGenerator.GetBytes(byteCount)).ToLowerInvariant();
 
@@ -58,7 +60,7 @@ public static class NativeSecurity
                  SslPolicyErrors.RemoteCertificateNameMismatch) or
                 SslPolicyErrors.None;
         });
-        return new HttpClient(handler) { BaseAddress = baseUri, Timeout = TimeSpan.FromSeconds(15) };
+        return CreateClient(handler, baseUri, TimeSpan.FromSeconds(15));
     }
 
     public static HttpClient CreatePinnedClient(Uri baseUri, string expectedFingerprint)
@@ -79,12 +81,21 @@ public static class NativeSecurity
             byte[] actual = SHA256.HashData(certificate.RawData);
             return CryptographicOperations.FixedTimeEquals(expected, actual);
         });
-        return new HttpClient(handler) { BaseAddress = baseUri, Timeout = TimeSpan.FromSeconds(45) };
+        return CreateClient(handler, baseUri, TimeSpan.FromSeconds(45));
     }
+
+    private static HttpClient CreateClient(SocketsHttpHandler handler, Uri baseUri,
+        TimeSpan timeout) => new(handler)
+    {
+        BaseAddress = baseUri,
+        Timeout = timeout,
+        MaxResponseContentBufferSize = MaxControlResponseBytes
+    };
 
     private static SocketsHttpHandler CreateHandler(
         Func<X509Certificate2?, SslPolicyErrors, bool> validator) => new()
     {
+        AllowAutoRedirect = false,
         ConnectTimeout = TimeSpan.FromSeconds(10),
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
         SslOptions = new SslClientAuthenticationOptions

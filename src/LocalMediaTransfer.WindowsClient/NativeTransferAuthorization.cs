@@ -14,7 +14,9 @@ internal static class NativeTransferAuthorization
     internal static async Task<ClientConfiguration> GetConfigurationAsync(
         HttpClient client, CancellationToken cancellationToken)
     {
-        using HttpResponseMessage response = await client.GetAsync("/config", cancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/config");
+        using HttpResponseMessage response = await PairingClient.SendControlAsync(client,
+            request, cancellationToken);
         using JsonDocument json = await PairingClient.ReadJsonAsync(response, cancellationToken);
         try
         {
@@ -55,7 +57,8 @@ internal static class NativeTransferAuthorization
             })
         };
         request.Headers.Add("X-Device-Credential", receiver.Credential);
-        using HttpResponseMessage response = await client.SendAsync(request, cancellationToken);
+        using HttpResponseMessage response = await PairingClient.SendControlAsync(client,
+            request, cancellationToken);
         using JsonDocument json = await PairingClient.ReadJsonAsync(response, cancellationToken);
         string requestId = PairingClient.RequiredString(json.RootElement, "requestId");
         string transferId = PairingClient.RequiredString(json.RootElement, "transferId");
@@ -70,8 +73,8 @@ internal static class NativeTransferAuthorization
             using var statusRequest = new HttpRequestMessage(HttpMethod.Post,
                 $"/native/v1/transfers/requests/{requestId}/status");
             statusRequest.Headers.Add("X-Device-Credential", receiver.Credential);
-            using HttpResponseMessage statusResponse = await client.SendAsync(statusRequest,
-                cancellationToken);
+            using HttpResponseMessage statusResponse = await PairingClient.SendControlAsync(
+                client, statusRequest, cancellationToken);
             using JsonDocument status = await PairingClient.ReadJsonAsync(statusResponse,
                 cancellationToken);
             string state = PairingClient.RequiredString(status.RootElement, "status");

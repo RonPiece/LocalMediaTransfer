@@ -2,6 +2,7 @@
 param(
     [string]$VcpkgRoot,
     [switch]$PreferVisualStudioTools,
+    [switch]$RequireFreshCheckout,
     [switch]$Force,
     [ValidateRange(60, 7200)]
     [int]$RestoreTimeoutSeconds = 900
@@ -18,7 +19,11 @@ $manifest = Get-Content -Raw (Join-Path $repoRoot "vcpkg.json") |
     ConvertFrom-Json
 $baseline = [string]$manifest.'builtin-baseline'
 
-if (-not (Test-Path -LiteralPath $VcpkgRoot)) {
+$checkoutExists = Test-Path -LiteralPath $VcpkgRoot
+if ($RequireFreshCheckout -and $checkoutExists) {
+    throw "A fresh vcpkg checkout is required. The destination already exists: $VcpkgRoot"
+}
+if (-not $checkoutExists) {
     Write-Host "Cloning vcpkg into $VcpkgRoot..."
     git clone https://github.com/microsoft/vcpkg.git $VcpkgRoot
     if ($LASTEXITCODE -ne 0) {
@@ -51,8 +56,36 @@ if ($currentBaseline.Trim() -ne $baseline) {
 
 $vcpkgExe = Join-Path $VcpkgRoot "vcpkg.exe"
 $bootstrapVcpkg = Join-Path $VcpkgRoot "bootstrap-vcpkg.bat"
-if (-not (Test-Path -LiteralPath $bootstrapVcpkg)) {
-    throw "The selected vcpkg checkout does not contain bootstrap-vcpkg.bat."
+
+# Check the exact working bytes against the pinned tree. The pinned vcpkg
+# checkout disables text conversion for these inputs. Hashing without filters
+# also detects changes hidden by the index's stat cache or assume-unchanged bits.
+foreach ($directory in @($VcpkgRoot, (Join-Path $VcpkgRoot "scripts"))) {
+    $item = Get-Item -LiteralPath $directory -Force
+    if (-not $item.PSIsContainer -or $item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "Invalid vcpkg bootstrap directory: $directory"
+    }
+}
+foreach ($path in @(
+    ".vcpkg-root",
+    "bootstrap-vcpkg.bat",
+    "scripts/bootstrap.ps1",
+    "scripts/vcpkg-tool-metadata.txt",
+    "scripts/tls12-download.exe",
+    "scripts/tls12-download-arm64.exe"
+)) {
+    $item = Get-Item -LiteralPath (Join-Path $VcpkgRoot $path) -Force
+    if ($item.PSIsContainer -or $item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "Invalid vcpkg bootstrap input: $path"
+    }
+    $expected = git -c "safe.directory=$safeRoot" -C $VcpkgRoot rev-parse "${baseline}:$path"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Unable to find vcpkg bootstrap input in the pinned baseline: $path"
+    }
+    $actual = git -c "safe.directory=$safeRoot" -C $VcpkgRoot hash-object --no-filters -- $path
+    if ($LASTEXITCODE -ne 0 -or $actual -ne $expected) {
+        throw "vcpkg bootstrap input differs from the pinned baseline: $path. Use a clean checkout."
+    }
 }
 
 # The vcpkg executable and registry checkout evolve together. A Visual Studio-
@@ -74,7 +107,7 @@ else {
 }
 New-Item -ItemType Directory -Path $binaryCache -Force | Out-Null
 
-function Get-VisualStudioCMakePath {
+function Get-VisualStudioInstallationPath {
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
     if (-not (Test-Path -LiteralPath $vswhere)) {
         return $null
@@ -92,40 +125,7 @@ function Get-VisualStudioCMakePath {
         return $null
     }
 
-    $cmakePath = Join-Path $visualStudioPath "Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin"
-    $cmakeExe = Join-Path $cmakePath "cmake.exe"
-    if (Test-Path -LiteralPath $cmakeExe) {
-        return $cmakePath
-    }
-
-    return $null
-}
-
-function Get-VisualStudioNinjaPath {
-    $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-    if (-not (Test-Path -LiteralPath $vswhere)) {
-        return $null
-    }
-
-    $visualStudioPath = & $vswhere -latest -products * `
-        -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
-        -property installationPath
-    if ([string]::IsNullOrWhiteSpace($visualStudioPath)) {
-        $visualStudioPath = & $vswhere -latest -prerelease -products * `
-            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
-            -property installationPath
-    }
-    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($visualStudioPath)) {
-        return $null
-    }
-
-    $ninjaPath = Join-Path $visualStudioPath "Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja"
-    $ninjaExe = Join-Path $ninjaPath "ninja.exe"
-    if (Test-Path -LiteralPath $ninjaExe) {
-        return $ninjaPath
-    }
-
-    return $null
+    return $visualStudioPath
 }
 
 function Get-CommandDirectory {
@@ -317,14 +317,15 @@ function Invoke-VcpkgInstall {
             $toolPaths += Get-VcpkgRequiredToolDirectory -ToolName "cmake"
             $toolPaths += Get-VcpkgRequiredToolDirectory -ToolName "7zip"
 
-            $vsCMakePath = Get-VisualStudioCMakePath
-            if (-not [string]::IsNullOrWhiteSpace($vsCMakePath)) {
-                $toolPaths += $vsCMakePath
-            }
-
-            $vsNinjaPath = Get-VisualStudioNinjaPath
-            if (-not [string]::IsNullOrWhiteSpace($vsNinjaPath)) {
-                $toolPaths += $vsNinjaPath
+            $visualStudioPath = Get-VisualStudioInstallationPath
+            if ($visualStudioPath) {
+                $cmakeRoot = Join-Path $visualStudioPath "Common7\IDE\CommonExtensions\Microsoft\CMake"
+                foreach ($relativePath in @("CMake\bin\cmake.exe", "Ninja\ninja.exe")) {
+                    $toolExe = Join-Path $cmakeRoot $relativePath
+                    if (Test-Path -LiteralPath $toolExe -PathType Leaf) {
+                        $toolPaths += Split-Path -Parent $toolExe
+                    }
+                }
             }
 
             foreach ($commandName in @("ninja.exe", "cmake.exe", "git.exe")) {

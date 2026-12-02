@@ -17,12 +17,31 @@ var tests = new (string Name, Func<Task> Run)[]
     ("invalid certificate pins fail before transport", InvalidCertificatePin),
     ("pinned TLS stalled body cancels", () => PinnedNetworkCancellation.RunAsync(false)),
     ("pinned TLS trickling body cancels", () => PinnedNetworkCancellation.RunAsync(true)),
+    ("pairing reads a valid identity reply at the response limit", PairingNetworkResponses.CheckAtLimitAsync),
+    ("pairing bounds a declared oversized identity reply", () =>
+        PairingNetworkResponses.CheckAsync("200 OK",
+            $"Content-Length: {NativeSecurity.MaxControlResponseBytes + 1}\r\n", "",
+            "receiver_response_too_large")),
+    ("pairing bounds an oversized error reply without a length", () =>
+        PairingNetworkResponses.CheckAsync("400 Bad Request", "",
+            new string(' ', NativeSecurity.MaxControlResponseBytes + 1),
+            "receiver_response_too_large")),
+    ("pairing rejects a redirect as a receiver error", () =>
+        PairingNetworkResponses.CheckAsync("307 Temporary Redirect",
+            "Location: /moved\r\nContent-Length: 0\r\n", "", "receiver_redirect",
+            startPairing: true)),
     ("invalid approval identifiers are typed errors", InvalidApprovalIdentifiers),
     ("authenticated unpair request", AuthenticatedUnpairRequest),
     ("outbound telemetry reports acknowledged speed and lifecycle", NativeTelemetryLifecycle),
     ("slow native chunks retain rate until acknowledgement freshness expires", NativeRateFreshness),
-    ("DPAPI trust persistence and corruption", TrustPersistence)
+    ("missing or null receiver collections are typed corruption", InvalidTrustDocument),
+    ("invalid sender identity requires explicit reset", InvalidClientIdentity)
 };
+
+if (OperatingSystem.IsWindows())
+    tests = [.. tests, ("DPAPI trust persistence and corruption", TrustPersistence)];
+else
+    Console.WriteLine("SKIP Windows DPAPI round-trip requires Windows.");
 
 int failed = 0;
 foreach (var test in tests)
@@ -376,6 +395,65 @@ static Task TrustPersistence()
             "Credential was stored in plaintext.");
         File.WriteAllText(json, "{not-json");
         AssertThrows<NativeClientException>(() => store.Load());
+    }
+    finally { SafeDelete(root); }
+    return Task.CompletedTask;
+}
+
+static Task InvalidTrustDocument()
+{
+    string root = CreateTestRoot();
+    try
+    {
+        var store = new TrustedReceiverStore(root, "test");
+        string path = Path.Combine(root, "trusted-windows-receivers.json");
+        foreach (string document in new[]
+        {
+            """{"Version":1,"Environment":"test"}""",
+            """{"Version":1,"Environment":"test","Receivers":null}""",
+            """{"Version":1,"Environment":"test","Receivers":[null]}"""
+        })
+        {
+            File.WriteAllText(path, document);
+            try
+            {
+                store.Load();
+                throw new InvalidOperationException("Invalid receiver collection was accepted.");
+            }
+            catch (NativeClientException exception) when (exception.Code == "trust_store_corrupt") { }
+        }
+        store.ClearAfterUserConfirmation();
+        Assert(store.Load().Count == 0, "Clearing invalid trust did not recover the store.");
+    }
+    finally { SafeDelete(root); }
+    return Task.CompletedTask;
+}
+
+static Task InvalidClientIdentity()
+{
+    string root = CreateTestRoot();
+    try
+    {
+        var store = new ClientIdentityStore(root);
+        string firstId = store.LoadOrCreate();
+        Assert(store.LoadOrCreate() == firstId && store.ResetInvalid() == firstId,
+            "A valid identity changed.");
+        string path = Path.Combine(root, "windows-client-id.txt");
+        File.WriteAllText(path, "damaged identity");
+        try
+        {
+            store.LoadOrCreate();
+            throw new InvalidOperationException("Invalid sender identity was accepted.");
+        }
+        catch (NativeClientException exception) when (exception.Code == "client_identity_corrupt") { }
+        Assert(File.ReadAllText(path) == "damaged identity",
+            "The invalid identity changed before confirmation.");
+
+        string repaired = store.ResetInvalid();
+        Assert(Guid.TryParse(repaired, out _) && repaired != firstId &&
+            new ClientIdentityStore(root).LoadOrCreate() == repaired,
+            "The repaired sender identity did not persist.");
+        Assert(Directory.GetFiles(root).Length == 1, "An identity temporary file was left behind.");
     }
     finally { SafeDelete(root); }
     return Task.CompletedTask;

@@ -16,6 +16,8 @@
             <InfoBar x:Name="StatusBar" IsOpen="True" Severity="Informational"
                      Title="Ready to find a receiver"
                      Message="Both computers must be on the same private network." />
+            <Button x:Name="ResetIdentityButton" Content="Reset sender identity"
+                    Click="ResetIdentity_Click" Visibility="Collapsed" HorizontalAlignment="Left" />
 
             <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     CornerRadius="8" Padding="18">

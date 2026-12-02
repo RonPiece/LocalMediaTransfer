@@ -20,7 +20,8 @@ internal static class NativeTransferProtocol
         using var request = new HttpRequestMessage(HttpMethod.Post, path)
             { Content = JsonContent.Create(body) };
         AddGrantHeaders(request, approval, skip);
-        using HttpResponseMessage response = await client.SendAsync(request, cancellationToken);
+        using HttpResponseMessage response = await PairingClient.SendControlAsync(client,
+            request, cancellationToken);
         return await PairingClient.ReadJsonAsync(response, cancellationToken);
     }
 }

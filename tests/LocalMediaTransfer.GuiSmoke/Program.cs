@@ -15,6 +15,12 @@ internal static class GuiSmoke
         bool production = args.Contains(
             "--production",
             StringComparer.OrdinalIgnoreCase);
+        bool senderRecovery = args.Contains("--sender-recovery", StringComparer.OrdinalIgnoreCase);
+        if (senderRecovery && (production || trayLifecycle))
+        {
+            Console.Error.WriteLine("Sender recovery requires a standalone TEST smoke run.");
+            return 2;
+        }
         string repoRoot = FindRepoRoot();
         string executable = Path.Combine(
             repoRoot,
@@ -101,6 +107,9 @@ internal static class GuiSmoke
                     runtimeRoot!, TimeSpan.FromSeconds(10));
                 Console.WriteLine("Authenticated GUI security-state sync observed.");
             }
+
+            if (senderRecovery)
+                await SenderRecovery.CheckAsync(window, runtimeRoot!);
 
             if (!PostMessage(window, WmClose, IntPtr.Zero, IntPtr.Zero))
             {

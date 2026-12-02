@@ -22,6 +22,7 @@ public sealed partial class SendPage : Page
     private readonly DiscoveryClient _discovery = new();
     private readonly PairingClient _pairing = new();
     private MainWindow? _window;
+    private ClientIdentityStore? _identityStore;
     private TrustedReceiverStore? _trustStore;
     private string _clientId = "";
     private TrustedReceiver? _connectedReceiver;
@@ -30,6 +31,7 @@ public sealed partial class SendPage : Page
     private SendState _state = SendState.Consent;
     private bool _isNavigated;
     private bool _trustStoreCorrupt;
+    private bool _identityCorrupt;
 
     public SendPage()
     {
@@ -54,9 +56,35 @@ public sealed partial class SendPage : Page
         _window.NativeTransferCancellationRequested -= OnNativeTransferCancellationRequested;
         _window.NativeTransferCancellationRequested += OnNativeTransferCancellationRequested;
         string root = Path.Combine(ApplicationEnvironment.Current.DataRoot, "windows-client");
+        _identityStore = new ClientIdentityStore(root);
         _trustStore = new TrustedReceiverStore(root, ApplicationEnvironment.Current.Name);
-        _clientId = new ClientIdentityStore(root).LoadOrCreate();
-        LoadRememberedReceivers();
+        InitializeSender();
+    }
+
+    private void InitializeSender()
+    {
+        _trustStoreCorrupt = false;
+        _identityCorrupt = false;
+        _clientId = "";
+        _receivers.Clear();
+        try
+        {
+            _clientId = _identityStore!.LoadOrCreate();
+        }
+        catch (NativeClientException exception) when (exception.Code == "client_identity_corrupt")
+        {
+            _identityCorrupt = true;
+            _connectedReceiver = null;
+            SetError(exception.Message);
+            return;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            _connectedReceiver = null;
+            SetError("The sender identity could not be opened. " + exception.Message);
+            return;
+        }
+        if (!LoadRememberedReceivers()) return;
         SetState(AppSettingsService.NearbySenderDiscoveryConsent
             ? SendState.ReceiverSelected : SendState.Consent,
             "Choose a remembered receiver, scan nearby, or enter an address manually.");
@@ -70,7 +98,7 @@ public sealed partial class SendPage : Page
             _window.NativeTransferCancellationRequested -= OnNativeTransferCancellationRequested;
     }
 
-    private void LoadRememberedReceivers()
+    private bool LoadRememberedReceivers()
     {
         _receivers.Clear();
         try
@@ -78,17 +106,32 @@ public sealed partial class SendPage : Page
             foreach (TrustedReceiver receiver in _trustStore!.Load()
                 .OrderByDescending(item => item.LastSeen))
                 _receivers.Add(ReceiverItem.Remembered(receiver));
+            _trustStoreCorrupt = false;
+            return true;
         }
         catch (NativeClientException exception)
         {
-            _trustStoreCorrupt = exception.Code == "trust_store_corrupt";
-            if (_trustStoreCorrupt)
-            {
-                ForgetButton.Content = "Clear corrupt saved trust";
-                ForgetButton.IsEnabled = true;
-            }
-            SetError(exception.Message);
+            ShowReceiverError(exception);
+            return false;
         }
+    }
+
+    private async void ResetIdentity_Click(object sender, RoutedEventArgs e)
+    {
+        ResetIdentityButton.IsEnabled = false;
+        try
+        {
+            if (!await DialogService.ConfirmAsync(XamlRoot, "Reset sender identity?",
+                "This clears saved receiver connections on this computer. Pair with each receiver again. " +
+                "Receivers may still list the old pairing, which you can remove on each receiver.",
+                "Reset Identity", "Cancel", ContentDialogButton.Close)) return;
+
+            _trustStore!.ClearAfterUserConfirmation();
+            _identityStore!.ResetInvalid();
+            InitializeSender();
+        }
+        catch (Exception exception) { SetError(exception.Message); }
+        finally { ResetIdentityButton.IsEnabled = true; }
     }
 
     private async void Scan_Click(object sender, RoutedEventArgs e)
@@ -141,8 +184,7 @@ public sealed partial class SendPage : Page
                     "Remembered receivers are listed first. Select one to continue.");
         }
         catch (OperationCanceledException) { SetState(SendState.Cancelled, "Scan cancelled."); }
-        catch (Exception exception) { SetError(exception.Message); }
-        finally { ScanButton.IsEnabled = true; }
+        catch (Exception exception) { ShowReceiverError(exception); }
     }
 
     private async void ManualAddress_Click(object sender, RoutedEventArgs e)
@@ -192,13 +234,14 @@ public sealed partial class SendPage : Page
             SetState(SendState.ReceiverSelected,
                 "Manual address verified. Pairing and certificate verification are still required.");
         }
-        catch (Exception exception) { SetError(exception.Message); }
+        catch (Exception exception) { ShowReceiverError(exception); }
     }
 
     private void ReceiverList_SelectionChanged(object sender,
         SelectionChangedEventArgs e)
     {
-        if (_state is SendState.Pairing or SendState.Searching || IsTransferActive()) return;
+        if (_clientId.Length == 0 || _trustStoreCorrupt ||
+            _state is SendState.Pairing or SendState.Searching || IsTransferActive()) return;
         ReceiverItem? selected = ReceiverList.SelectedItem as ReceiverItem;
         ConnectButton.IsEnabled = selected is not null;
         ForgetButton.IsEnabled = selected?.Trusted is not null;
@@ -256,19 +299,19 @@ public sealed partial class SendPage : Page
                 _activity.Token);
             _trustStore!.Upsert(trusted);
             _connectedReceiver = trusted;
-            LoadRememberedReceivers();
+            if (!LoadRememberedReceivers()) return;
             SetState(SendState.Connected,
                 "Paired with an exact certificate pin. Choose files.");
         }
         catch (OperationCanceledException) { SetState(SendState.Cancelled, "Pairing cancelled."); }
-        catch (Exception exception) { SetError(exception.Message); }
+        catch (Exception exception) { ShowReceiverError(exception); }
     }
 
     private async void Forget_Click(object sender, RoutedEventArgs e)
     {
         if (_state is SendState.Pairing or SendState.Searching || IsTransferActive()) return;
         try { await ForgetSelectedAsync(); }
-        catch (Exception exception) { SetError(exception.Message); }
+        catch (Exception exception) { ShowReceiverError(exception); }
     }
 
     private async System.Threading.Tasks.Task ForgetSelectedAsync()
@@ -276,10 +319,7 @@ public sealed partial class SendPage : Page
         if (_trustStoreCorrupt)
         {
             _trustStore!.ClearAfterUserConfirmation();
-            _trustStoreCorrupt = false;
-            ForgetButton.Content = "Forget";
-            ForgetButton.IsEnabled = false;
-            LoadRememberedReceivers();
+            if (!LoadRememberedReceivers()) return;
             SetState(SendState.ReceiverSelected,
                 "Corrupt saved trust was cleared. Pair receivers again before sending.");
             return;
@@ -314,23 +354,23 @@ public sealed partial class SendPage : Page
                     "Pairing kept because receiver-side revocation was not confirmed.");
                 return;
             }
-            RemoveLocalTrust(trusted);
+            if (!RemoveLocalTrust(trusted)) return;
             SetState(SendState.ReceiverSelected,
                 "Forgot locally. Receiver-side trust could not be revoked; remove this computer on the receiver if it is still listed.");
             return;
         }
 
-        RemoveLocalTrust(trusted);
+        if (!RemoveLocalTrust(trusted)) return;
         SetState(SendState.ReceiverSelected, remoteRevoked
             ? "Unpaired on both computers. Open pairing on the receiver to pair again."
             : "The receiver no longer trusted this computer. The local saved connection was removed.");
     }
 
-    private void RemoveLocalTrust(TrustedReceiver trusted)
+    private bool RemoveLocalTrust(TrustedReceiver trusted)
     {
         _trustStore!.Forget(trusted.ServerId);
         if (_connectedReceiver?.ServerId == trusted.ServerId) _connectedReceiver = null;
-        LoadRememberedReceivers();
+        return LoadRememberedReceivers();
     }
 
     private async void ChooseFiles_Click(object sender, RoutedEventArgs e)
@@ -481,15 +521,29 @@ public sealed partial class SendPage : Page
             SendState.Uploading or SendState.Pairing or SendState.Searching;
         FilesList.IsEnabled = !busy;
         ClearFilesButton.IsEnabled = !busy && _files.Count > 0;
-        ReceiverList.IsEnabled = !busy;
-        ConnectButton.IsEnabled = !busy && ReceiverList.SelectedItem is not null;
+        bool canChooseReceiver = !busy && _clientId.Length > 0 && !_trustStoreCorrupt;
+        ReceiverList.IsEnabled = canChooseReceiver;
+        ConnectButton.IsEnabled = canChooseReceiver && ReceiverList.SelectedItem is not null;
+        ForgetButton.Content = _trustStoreCorrupt ? "Clear corrupt saved trust" : "Forget";
         ForgetButton.IsEnabled = !busy && (_trustStoreCorrupt ||
-            ReceiverList.SelectedItem is ReceiverItem { Trusted: not null });
-        ScanButton.IsEnabled = !busy;
-        ManualAddressButton.IsEnabled = !busy;
+            (canChooseReceiver && ReceiverList.SelectedItem is ReceiverItem { Trusted: not null }));
+        ScanButton.IsEnabled = canChooseReceiver;
+        ManualAddressButton.IsEnabled = canChooseReceiver;
+        ResetIdentityButton.Visibility = _identityCorrupt ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void SetError(string message) => SetState(SendState.Error, message);
+
+    private void ShowReceiverError(Exception exception)
+    {
+        if (exception is NativeClientException { Code: "trust_store_corrupt" })
+        {
+            _trustStoreCorrupt = true;
+            _connectedReceiver = null;
+            _receivers.Clear();
+        }
+        SetError(exception.Message);
+    }
 
     private static string StateTitle(SendState state) => state switch
     {

@@ -8,6 +8,9 @@ if ($workflow -notmatch 'needs: native-ios' -or
     $workflow -notmatch 'actions/attest-build-provenance@') {
     throw 'Release must depend on the native compiler gate and artifact provenance.'
 }
+if ($workflow -notmatch 'bootstrap-dependencies\.ps1[^\r\n]+-RequireFreshCheckout') {
+    throw 'Release must bootstrap from a fresh vcpkg checkout.'
+}
 if ($workflow -notmatch '(?s)verify\.ps1 -Target all.*?name: Build release artifacts.*?verify\.ps1 -Target server-release-tests -ServerExecutable.*?verify\.ps1 -Target stress-tests -ServerExecutable.*?id: artifacts' -or
     $workflow -match 'continue-on-error: true') {
     throw 'Release must pass full verification and packaged-server integration/stress before uploading artifacts.'
