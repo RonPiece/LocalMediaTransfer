@@ -8,7 +8,7 @@ import { TransferLimits } from './upload/transferLimits';
 
 import { api } from '@/api/ApiClient';
 import { TransferHistoryFile } from '@/api/types';
-import { SelectedMedia } from './media/SelectedMedia';
+import type { TransferAsset } from './upload/TransferAsset';
 import { nativeCapabilities } from './NativeCapabilities';
 import { TransferDiagnostics } from './diagnostics/DiagnosticStore';
 import { BoundedAsyncQueue } from './upload/BoundedAsyncQueue';
@@ -19,6 +19,7 @@ import {
 import {
   TransferFailure,
   transferErrorMessage,
+  nativeUploadFailureStages,
   transferFailure,
 } from './upload/errors';
 import { prepareAssetWindow } from './upload/prepareAssets';
@@ -53,6 +54,7 @@ export class UploadManager {
   private activeQueue: BoundedAsyncQueue<PreparedUploadFile> | null = null;
   private thermalController: ThermalController | null = null;
   private activeSessionId: string | null = null;
+  private finishDocumentWindow: (() => void) | null = null;
   private activeSessionRef: string | null = null;
 
   public cancel(): void {
@@ -64,6 +66,7 @@ export class UploadManager {
     for (const controller of this.activeRequests) controller.abort();
     this.activeRequests.clear();
     this.activeQueue?.close();
+    this.finishDocumentWindow?.();
     this.thermalController?.cancel();
     if (this.activeSessionRef) {
       nativeCapabilities.cancel(this.activeSessionRef);
@@ -98,7 +101,7 @@ export class UploadManager {
     });
   }
   public async uploadFilesConcurrent(
-    assets: SelectedMedia[],
+    assets: TransferAsset[],
     observer: UploadObserver,
     options: UploadOptions = {
       preparationMode: 'prepare-first',
@@ -115,7 +118,11 @@ export class UploadManager {
       onThermalStateChange,
     } = observer;
     if (this.isRunning) {
-      onError(new Error('A transfer is already running.'));
+      if (!options.retainDocumentHandles) {
+        const ids = assets.filter(asset => asset.type === 'file').map(asset => asset.id);
+        if (ids.length) await nativeCapabilities.clearDocuments(ids).catch(() => undefined);
+      }
+      onError(new Error('Please wait for the current transfer to finish or cancel, then try again.'));
       return;
     }
 
@@ -126,7 +133,14 @@ export class UploadManager {
     this.activeSessionId = sessionId;
     const sessionRef = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     this.activeSessionRef = sessionRef;
-    const preparationPolicy = resolvePreparationPolicy({
+    const documents = assets[0]?.type === 'file';
+    const preparationPolicy = documents ? {
+      requestedMode: 'streaming' as const,
+      effectiveMode: 'streaming' as const,
+      automaticallyStreamsLargeSelection: false,
+      windowSize: 1,
+      queueCapacity: 1,
+    } : resolvePreparationPolicy({
       requestedMode: options.preparationMode,
       nativeAvailable: nativeCapabilities.capabilities?.mediaPreparation ?? nativeCapabilities.available,
       selectedAssetCount: assets.length,
@@ -187,10 +201,10 @@ export class UploadManager {
     const historyFiles: TransferHistoryFile[] = [];
     const previewRequests: PreviewRequest[] = [];
     const historyScope = api.url;
-    const recordHistoryProblem = (file: TransferHistoryFile, asset: SelectedMedia) => {
+    const recordHistoryProblem = (file: TransferHistoryFile, asset: TransferAsset) => {
       if (historyFiles.length < MAX_HISTORY_PROBLEM_DETAILS) {
         historyFiles.push(file);
-        if (previewRequests.length < MAX_PROBLEM_PREVIEWS) previewRequests.push({ fileId: file.id, asset });
+        if (asset.type !== 'file' && previewRequests.length < MAX_PROBLEM_PREVIEWS) previewRequests.push({ fileId: file.id, asset });
       }
     };
     // A group becomes skippable only after one member has a receiver-confirmed name.
@@ -258,11 +272,13 @@ export class UploadManager {
       } catch {
         // Session teardown retries cleanup for app-owned temporary files and
         // forgets non-temporary registrations.
+      } finally {
+        if (documents) this.finishDocumentWindow?.();
       }
     };
 
     const progressFor = (
-      item: PreparedUploadFile,
+      item: Pick<PreparedUploadFile, 'asset' | 'transferFilename' | 'windowIndex'>,
       status: GlobalProgress['status'],
     ): GlobalProgress => ({
       bytesSent: throughput.current.uploadedMediaBytes,
@@ -279,7 +295,9 @@ export class UploadManager {
         ? item.asset
         : { ...item.asset, filename: item.transferFilename },
       status,
-      preparationActivity,
+      preparationActivity: documents && status === 'uploading' && !preparationComplete
+        ? undefined
+        : preparationActivity,
       preparedFiles,
       readyFiles,
       totalFiles: preparationComplete
@@ -323,7 +341,7 @@ export class UploadManager {
     });
 
     const markPreparationFailure = (
-      asset: SelectedMedia,
+      asset: TransferAsset,
       itemId: string,
       fileRef: number,
       mediaRole: PreparedUploadFile['mediaRole'] | undefined,
@@ -400,6 +418,13 @@ export class UploadManager {
             }
             const windowAssets = assets.slice(startIndex, startIndex + preparationPolicy.windowSize);
             diagnostics.beginWindow(windowIndex, windowAssets.length);
+            if (documents && windowAssets[0]) {
+              preparationActivity = 'provider';
+              onProgress({
+                ...progressFor({ asset: windowAssets[0], windowIndex, transferFilename: windowAssets[0].filename }, 'preparing'),
+                currentIndex: startIndex + 1,
+              });
+            }
             const window = await prepareAssetWindow({
               assets: windowAssets,
               sessionRef,
@@ -440,6 +465,7 @@ export class UploadManager {
               },
             });
             if (!window) return false;
+            if (documents) preparationActivity = 'preparing';
 
             preparedFiles += windowAssets.length;
             readyFiles += window.files.length;
@@ -453,7 +479,7 @@ export class UploadManager {
             filenameResolutionAppleCount += window.filenameResolutionAppleCount;
             const windowFilenameFallbackCount = Math.max(
               0,
-              window.files.length - window.filenameResolutionAppleCount,
+              documents ? 0 : window.files.length - window.filenameResolutionAppleCount,
             );
             filenameResolutionFallbackCount += windowFilenameFallbackCount;
             for (const file of window.files) {
@@ -484,7 +510,9 @@ export class UploadManager {
               sessionRef,
               fileInfos: window.files,
               shouldSkipDuplicates: duplicatePolicy.shouldSkipDuplicates,
-              outgoingHashes,
+              // A later document can be skipped only on a fresh receiver confirmation,
+              // including when an earlier identical upload did not finish.
+              outgoingHashes: documents ? undefined : outgoingHashes,
               onCheckingProgress: duplicateProgress => {
                 const current = window.files[Math.min(
                   duplicateProgress.completed,
@@ -582,10 +610,16 @@ export class UploadManager {
               },
             });
 
+            if (documents && preparedFiles === assets.length) finishPreparation();
+
             if (enqueueImmediately) {
               for (const file of window.files) {
                 if (this.isCancelled) break;
                 let capacityWaitStartedAt: number | undefined;
+                // A document owns the only staging slot until its worker releases it.
+                const finished = documents ? new Promise<void>(resolve => {
+                  this.finishDocumentWindow = resolve;
+                }) : undefined;
                 await queue.push(file, waiting => {
                   if (waiting) {
                     capacityWaitStartedAt = Date.now();
@@ -605,6 +639,10 @@ export class UploadManager {
                     onProgress(progressFor(file, 'preparing'));
                   }
                 });
+                if (finished) {
+                  await finished;
+                  this.finishDocumentWindow = null;
+                }
               }
               diagnostics.markWindowEnqueued(windowIndex, queue.maxDepth);
             } else {
@@ -652,7 +690,10 @@ export class UploadManager {
         while (!this.isCancelled) {
           const item = await queue.shift();
           if (!item) return;
-          if (!(await thermal.waitForUpload(workerIndex))) return;
+          if (!(await thermal.waitForUpload(workerIndex))) {
+            if (documents) await releasePreparedFile(item.nativeUri);
+            return;
+          }
           const {
             asset,
             fileRef,
@@ -819,7 +860,13 @@ export class UploadManager {
                       result.httpStatus,
                     );
                   }
-                  throw new TransferFailure('server', 'server-rejected');
+                  if (result.errorCode === 'receiver-trust-failed') {
+                    fatalError = new TransferFailure('network', 'receiver-trust-failed', true);
+                    this.cancel();
+                    api.notifyUnauthorized('receiver-trust-failed');
+                    return;
+                  }
+                  throw new TransferFailure(nativeUploadFailureStages[result.errorCode], result.errorCode);
                 }
                 serverSkipped = result.skipped;
                 sentFilename = result.transferFilename || transferFilename;
@@ -1001,7 +1048,10 @@ export class UploadManager {
 
       const workers = () => {
         workerActivity.start();
-        return Array.from({ length: this.CONCURRENCY }, (_, index) => worker(index));
+        return Array.from({ length: documents ? 1 : this.CONCURRENCY }, (_, index) => worker(index).catch(error => {
+          this.cancel();
+          throw error;
+        }));
       };
       const preparedAll = await runTransferPipeline({
         preparationMode: preparationPolicy.effectiveMode,
@@ -1185,11 +1235,15 @@ export class UploadManager {
       } catch {
         // Native teardown is retried by the preparation service on its next session.
       }
+      if (documents && !options.retainDocumentHandles) {
+        await nativeCapabilities.clearDocuments(assets.map(asset => asset.id)).catch(() => undefined);
+      }
       try {
         await metricsReporter.finish();
       } catch {
         // Best-effort metrics must never hold the transfer lifecycle open.
       } finally {
+        this.finishDocumentWindow = null;
         this.activeQueue = null;
         this.thermalController = null;
         this.activeSessionId = null;

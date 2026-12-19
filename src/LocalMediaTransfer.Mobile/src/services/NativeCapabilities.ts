@@ -1,3 +1,5 @@
+import { isNativeUploadFailureCode, type NativeUploadFailureCode } from './upload/errors';
+import type { DocumentAsset } from './upload/TransferAsset';
 import { NativeEvents, nativeEventRecord, parseNativeProgressEvent } from './nativeEvents';
 import { EventEmitter, requireNativeModule } from 'expo';
 import { Platform } from 'react-native';
@@ -48,7 +50,7 @@ export interface NativeUploadSuccessResult {
 
 export interface NativeUploadFailureResult {
   status: 'failed';
-  errorCode: 'unauthorized' | 'server-rejected';
+  errorCode: NativeUploadFailureCode;
   httpStatus: number;
   bytesSent: number;
   transferFilename: string;
@@ -133,6 +135,14 @@ export type NativePreparationResult =
         | 'asset-info-unavailable'
         | 'file-missing'
         | 'file-empty'
+        | 'document-unavailable'
+        | 'document-not-file'
+        | 'document-too-large'
+        | 'document-provider-timeout'
+        | 'document-provider-busy'
+        | 'document-version-changed'
+        | 'document-reselect-required'
+        | 'document-storage-limit'
         | 'file-size-unavailable'
         | 'temporary-storage-limit'
         | 'invalid-prepared-file'
@@ -175,6 +185,10 @@ export interface NativeHttpResponse {
 interface LocalMediaTransferNativeModule {
   getInstalledEnvironment(): ClientServerEnvironment;
   pickMedia?(): Promise<unknown[]>;
+  pickDocumentsAppending?(existingIds: string[]): Promise<unknown>;
+  documentSize?(id: string): Promise<unknown>;
+  clearDocuments?(ids: string[]): Promise<void>;
+  prepareDocumentVersioned?(sessionRef: string, id: string, fileRef: number, verifyPreviousVersion: boolean): Promise<unknown>;
   historyThumbnails?(assetIds: string[]): Promise<unknown>;
   discover(timeoutMs: number, port: number, environment: ClientServerEnvironment): Promise<unknown[]>;
   configureSecureConnection(options: { baseUrl: string; fingerprint: string }): Promise<void>;
@@ -242,7 +256,7 @@ export function parseNativePreparationResult(value: unknown): NativePreparationR
     result.componentSemantics === 'optional' ? 'optional' : 'primary';
   const materializationPaths = new Set<MediaMaterializationPath>([
     'photo-resource', 'video-resource', 'raw-resource', 'live-photo-motion',
-    'current-image', 'current-video', 'expo-direct', 'android-content-uri',
+    'current-image', 'current-video', 'expo-direct', 'android-content-uri', 'document-copy',
   ]);
   if (result.status === 'ready') {
     const localUri = typeof result.localUri === 'string' ? result.localUri : '';
@@ -296,6 +310,14 @@ export function parseNativePreparationResult(value: unknown): NativePreparationR
     'asset-info-unavailable',
     'file-missing',
     'file-empty',
+    'document-unavailable',
+    'document-not-file',
+    'document-too-large',
+    'document-provider-timeout',
+    'document-provider-busy',
+    'document-version-changed',
+    'document-reselect-required',
+    'document-storage-limit',
     'file-size-unavailable',
     'temporary-storage-limit',
     'invalid-prepared-file',
@@ -378,10 +400,7 @@ export function parseNativeUploadResult(value: unknown): NativeUploadResult {
     ? result.transferFilename
     : '';
   if (result.status === 'failed') {
-    const errorCode = result.errorCode === 'unauthorized' ||
-      result.errorCode === 'server-rejected'
-      ? result.errorCode
-      : null;
+    const errorCode = isNativeUploadFailureCode(result.errorCode) ? result.errorCode : null;
     const httpStatus = typeof result.httpStatus === 'number'
       ? result.httpStatus
       : 0;
@@ -540,6 +559,39 @@ export const nativeCapabilities = {
       }];
     });
   },
+  filesAvailable: Platform.OS === 'ios' &&
+    typeof nativeModule?.pickDocumentsAppending === 'function' &&
+    typeof nativeModule?.prepareDocumentVersioned === 'function' &&
+    typeof nativeModule?.clearDocuments === 'function',
+  pickDocuments: async (existingIds: string[] = []): Promise<{ status: 'selected' | 'cancelled' | 'too-many'; items: DocumentAsset[] }> => {
+    if (!nativeModule?.pickDocumentsAppending) throw new Error('Files is unavailable');
+    const result = nativeEventRecord(await nativeModule.pickDocumentsAppending(existingIds));
+    if (result.status === 'cancelled' || result.status === 'too-many') {
+      return { status: result.status, items: [] };
+    }
+    if (result.status !== 'selected' || !Array.isArray(result.items)) throw new Error('Invalid Files selection');
+    const items: DocumentAsset[] = [];
+    for (const raw of result.items) {
+      const { id, filename, size } = nativeEventRecord(raw);
+      if (typeof id !== 'string' || !id || typeof filename !== 'string' || !filename) continue;
+      items.push({
+        type: 'file', id, filename,
+        size: typeof size === 'number' && Number.isSafeInteger(size) && size >= 0 ? size : undefined,
+      });
+    }
+    return { status: 'selected', items };
+  },
+  documentSize: async (id: string): Promise<number | undefined> => {
+    const size = await nativeModule?.documentSize?.(id);
+    return typeof size === 'number' && Number.isSafeInteger(size) && size >= 0 ? size : undefined;
+  },
+  clearDocuments: async (ids: string[]): Promise<void> => {
+    if (ids.length > 0) await nativeModule?.clearDocuments?.(ids);
+  },
+  prepareDocument: async (sessionRef: string, id: string, fileRef: number, verifyPreviousVersion: boolean) => {
+    if (!nativeModule?.prepareDocumentVersioned) throw new Error('Files is unavailable');
+    return parseNativePreparationResult(await nativeModule.prepareDocumentVersioned(sessionRef, id, fileRef, verifyPreviousVersion));
+  },
   historyThumbnails: async (assetIds: string[]): Promise<{ assetId: string; jpegBase64: string }[]> => {
     if (!nativeModule?.historyThumbnails) return []; // Older installed clients / Expo Go.
     const ids = new Set(assetIds.slice(0, 20));
@@ -665,7 +717,7 @@ export const nativeCapabilities = {
     const path = value.materializationPath;
     const allowedPaths = new Set<MediaMaterializationPath>([
       'photo-resource', 'video-resource', 'raw-resource', 'live-photo-motion',
-      'current-image', 'current-video', 'expo-direct', 'android-content-uri',
+      'current-image', 'current-video', 'expo-direct', 'android-content-uri', 'document-copy',
     ]);
     if (typeof path !== 'string' || !allowedPaths.has(path as MediaMaterializationPath)) {
       return null;

@@ -5,10 +5,11 @@ import * as SecureStore from 'expo-secure-store';
 
 import { api } from '@/api/ApiClient';
 import { connectionStorageKeys, receiverCredentialKey } from '@/config/storageKeys';
-import { SelectedMedia } from '@/services/media/SelectedMedia';
+import type { TransferAsset } from '@/services/upload/TransferAsset';
 import { nativeCapabilities } from '@/services/NativeCapabilities';
 import { mobileClientEnvironment } from '@/config/runtimeEnvironment';
 import AppNavigator from './AppNavigator';
+import { useFileSelection } from './hooks/useFileSelection';
 import { useAlertGate } from './hooks/useAlertGate';
 import { useConnectionController } from './hooks/useConnectionController';
 import { useConnectionHealth } from './hooks/useConnectionHealth';
@@ -45,7 +46,7 @@ export default function AppShell() {
 function MatchedAppShell() {
   React.useEffect(() => { void pruneProblemPreviews().catch(() => undefined); }, []);
   const [appState, setAppState] = React.useState<ScreenState>('connect');
-  const [selectedAssets, setSelectedAssets] = React.useState<SelectedMedia[]>([]);
+  const [selectedAssets, setSelectedAssets] = React.useState<TransferAsset[]>([]);
   const [qrScanRequestId, setQrScanRequestId] = React.useState(0);
   const [activeTransferPreferences, setActiveTransferPreferences] = React.useState<{
     preparationMode: PreparationMode;
@@ -157,16 +158,19 @@ function MatchedAppShell() {
   }, [appState, nearbyDiscoveryEnabled, performDiscovery]);
 
   React.useEffect(() => {
-    api.setAuthenticationFailureHandler(() => {
+    api.setAuthenticationFailureHandler(reason => {
       api.setConfig('', '');
       nativeCapabilities.clearSecureConnection();
       markDisconnected();
       AsyncStorage.removeItem(connectionStorageKeys.lastServer()).catch(() => undefined);
       setQrScanRequestId(0);
       setAppState('connect');
+      if (reason === 'receiver-trust-failed') {
+        showAlertOnce('Secure receiver could not be verified', 'Scan the current QR code on the intended Windows receiver before sending again.');
+      }
     });
     return () => api.setAuthenticationFailureHandler(null);
-  }, [markDisconnected]);
+  }, [markDisconnected, showAlertOnce]);
 
   const { status: connectionHealthStatus, retryConnection } = useConnectionHealth({
     appState,
@@ -214,8 +218,8 @@ function MatchedAppShell() {
     }
   }, [connectTrusted, savedReceiver, setIsConnecting, showAlertOnce]);
 
-  const handleTransfer = React.useCallback((assets: SelectedMedia[]) => {
-    const includeComponents = Platform.OS === 'ios' && includeAdditionalMediaComponents;
+  const handleTransfer = React.useCallback((assets: TransferAsset[]) => {
+    const includeComponents = Platform.OS === 'ios' && assets[0]?.type !== 'file' && includeAdditionalMediaComponents;
     setActiveTransferPreferences({
       preparationMode,
       skipExactDuplicates,
@@ -225,6 +229,18 @@ function MatchedAppShell() {
     setSelectedAssets(assets.map(asset => ({ ...asset, selectionSessionId })));
     setAppState('transfer');
   }, [includeAdditionalMediaComponents, preparationMode, skipExactDuplicates]);
+
+  const filesConnected = isServerConnected &&
+    connectionSecurity.mode === 'https' && connectionSecurity.certificateVerified;
+  const fileSelection = useFileSelection({
+    screen: appState,
+    receiverName: savedReceiver?.httpsUrl === api.url ? savedReceiver?.name : undefined,
+    canSend: filesConnected,
+    onReview: () => setAppState('file-review'),
+    onHome: () => setAppState('home'),
+    onSend: handleTransfer,
+    onError: showAlertOnce,
+  });
 
   const updateNearbyDiscovery = React.useCallback((enabled: boolean) => {
     if (!enabled) {
@@ -259,9 +275,24 @@ function MatchedAppShell() {
         selectedAssets: selectedAssets,
         scanRequestId: qrScanRequestId,
         onOpenPicker: () => setAppState('picker'),
+        files: {
+          available: nativeCapabilities.filesAvailable,
+          connected: filesConnected,
+          review: fileSelection.review,
+          isPicking: fileSelection.isPicking,
+          onSize: fileSelection.recordSize,
+          onRetryFailed: fileSelection.retryFailed,
+          onOpen: () => void fileSelection.open(),
+          onRemove: fileSelection.remove,
+          onCancel: fileSelection.cancel,
+          onSend: fileSelection.send,
+        },
         onTransfer: handleTransfer,
         onCancelPicker: () => setAppState('home'),
-        onCancelTransfer: () => setAppState('home'),
+        onCancelTransfer: () => {
+          setSelectedAssets([]);
+          setAppState('home');
+        },
         onCompleteTransfer: () => {
           setSelectedAssets([]);
           setAppState('home');

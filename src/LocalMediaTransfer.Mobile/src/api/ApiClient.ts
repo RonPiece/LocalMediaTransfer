@@ -34,6 +34,8 @@ export class ServerEnvironmentMismatchError extends Error {
   }
 }
 
+type AuthenticationFailureReason = 'unauthorized' | 'receiver-trust-failed';
+
 type PingServerOptions = {
   notifyUnauthorized?: boolean;
 };
@@ -41,10 +43,11 @@ type PingServerOptions = {
 export class ApiClient {
   private localHistory: TransferHistoryItem[] = [];
   private serverUrl: string | null = null;
+  private configRevision = 0;
   private token: string | null = null;
   private connectedServerVersion: string | null = null;
   private connectionFailureReason: string | null = null;
-  private authenticationFailureHandler: (() => void) | null = null;
+  private authenticationFailureHandler: ((reason: AuthenticationFailureReason) => void) | null = null;
 
   constructor(
     serverUrl?: string,
@@ -61,17 +64,20 @@ export class ApiClient {
 
   public setConfig(serverUrl: string, token: string) {
     const address = serverUrl.endsWith('/') ? serverUrl.slice(0, -1) : serverUrl;
-    if (address !== this.serverUrl || token !== this.token) this.localHistory = [];
+    if (address !== this.serverUrl || token !== this.token) {
+      this.localHistory = [];
+      this.configRevision += 1;
+    }
     this.serverUrl = address;
     this.token = token;
   }
 
-  public setAuthenticationFailureHandler(handler: (() => void) | null) {
+  public setAuthenticationFailureHandler(handler: ((reason: AuthenticationFailureReason) => void) | null) {
     this.authenticationFailureHandler = handler;
   }
 
-  public notifyUnauthorized() {
-    this.authenticationFailureHandler?.();
+  public notifyUnauthorized(reason: AuthenticationFailureReason = 'unauthorized') {
+    this.authenticationFailureHandler?.(reason);
   }
 
   private async requireOk(response: Response, operation: string): Promise<Response> {
@@ -157,6 +163,10 @@ export class ApiClient {
       });
     }
     return { files: parsedFiles };
+  }
+
+  public get connectionRevision(): number {
+    return this.configRevision;
   }
 
   public get url(): string {

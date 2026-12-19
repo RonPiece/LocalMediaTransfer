@@ -3,6 +3,22 @@ import { ApiClient } from './ApiClient';
 describe('ApiClient dashboard contracts', () => {
   afterEach(() => jest.restoreAllMocks());
 
+  it('keeps a Files review valid only for the same connection identity', () => {
+    const address = 'https://receiver.example:8443';
+    const client = new ApiClient(address, 'first-credential', 'production');
+    const originalRevision = client.connectionRevision;
+
+    client.setConfig(address + '/', 'first-credential');
+    expect(client.connectionRevision).toBe(originalRevision);
+
+    client.setConfig(address, 'second-credential');
+    const newCredentialRevision = client.connectionRevision;
+    expect(newCredentialRevision).toBeGreaterThan(originalRevision);
+
+    client.setConfig('https://replacement.example:8443', 'second-credential');
+    expect(client.connectionRevision).toBeGreaterThan(newCredentialRevision);
+  });
+
   it('clears only this phone’s results without a network request', async () => {
     const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true } as Response);
     const client = new ApiClient('http://192.168.1.2:8080', 'secret', 'production');

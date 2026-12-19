@@ -98,6 +98,16 @@ jobs:
         working-directory: src/LocalMediaTransfer.Mobile
         run: npm run verify:preview-bundles
 
+      - name: Test Files preparation lifecycle
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun swiftc \
+            src/LocalMediaTransfer.Mobile/modules/local-media-transfer-native/ios/DocumentPreparationControl.swift \
+            tests/ios/DocumentPreparationControlTests.swift \
+            -o "$RUNNER_TEMP/lmt-document-preparation-tests"
+          "$RUNNER_TEMP/lmt-document-preparation-tests"
+
       - name: Generate native iOS project
         working-directory: src/LocalMediaTransfer.Mobile
         run: npx expo prebuild --platform ios --clean --no-install

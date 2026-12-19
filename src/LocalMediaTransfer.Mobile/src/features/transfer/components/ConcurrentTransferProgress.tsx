@@ -12,12 +12,13 @@ type ConcurrentTransferProgressProps = {
   totalFiles?: number;
   preparationComplete?: boolean;
   hasUploadStarted?: boolean;
-  phase?: 'preparing' | 'checking' | 'waiting' | 'uploading';
+  phase?: 'provider' | 'preparing' | 'checking' | 'waiting' | 'uploading';
   duplicateStage?: DuplicateCheckStage;
   includeAdditionalMediaComponents?: boolean;
   automaticallyStreamsLargeSelection?: boolean;
   queueCatchUpVisible?: boolean;
   compact?: boolean;
+  documents?: boolean;
 };
 
 function duplicateText(stage: DuplicateCheckStage): string {
@@ -39,6 +40,7 @@ export function ConcurrentTransferProgress({
   automaticallyStreamsLargeSelection = false,
   queueCatchUpVisible = false,
   compact = false,
+  documents = false,
 }: ConcurrentTransferProgressProps) {
   const palette = useThemePalette();
   const [detailsExpanded, setDetailsExpanded] = React.useState(false);
@@ -48,15 +50,19 @@ export function ConcurrentTransferProgress({
   const preparationPercent = totalAssets > 0
     ? Math.max(0, Math.min(100, Math.floor((analyzedAssets / totalAssets) * 100)))
     : 0;
+  const preparedLabel = documents ? 'files prepared' : 'media items analyzed';
+  const waitingForProvider = phase === 'provider';
   const preparationStatus = preparationComplete
-    ? `${totalAssets.toLocaleString()} media items analyzed`
-    : phase === 'checking'
+    ? `${totalAssets.toLocaleString()} ${preparedLabel}`
+    : waitingForProvider
+      ? 'The provider may need to download this file.'
+      : phase === 'checking'
       ? duplicateText(duplicateStage)
-      : `${analyzedAssets.toLocaleString()} of ${totalAssets.toLocaleString()} media items analyzed`;
+      : `${analyzedAssets.toLocaleString()} of ${totalAssets.toLocaleString()} ${preparedLabel}`;
   const transferIsExplicitlyWaiting = hasUploadStarted === false;
   const transferIsActive = hasUploadStarted !== false;
   const completedTransferText = transferIsExplicitlyWaiting && !preparationComplete
-    ? 'Waiting for prepared media'
+    ? documents ? 'Waiting for prepared files' : 'Waiting for prepared media'
     : totalFiles > 0
       ? `${processedFiles.toLocaleString()} of ${totalFiles.toLocaleString()} files completed`
       : processedFiles > 0
@@ -72,11 +78,11 @@ export function ConcurrentTransferProgress({
     >
       <View className="flex-row items-start">
         <View className="w-10 h-10 rounded-full bg-success-soft dark:bg-success-soft-dark items-center justify-center">
-          <Ionicons name="images-outline" size={20} color={palette.success} />
+          <Ionicons name={documents ? "folder-outline" : "images-outline"} size={20} color={palette.success} />
         </View>
         <View className="flex-1 ml-3 min-w-0" style={{ minHeight: 76 }}>
           <View className="flex-row items-center justify-between">
-            <Text className="text-on-surface dark:text-on-surface-dark text-[15px] font-semibold">Preparing media</Text>
+            <Text className="text-on-surface dark:text-on-surface-dark text-[15px] font-semibold">{waitingForProvider ? 'Opening file from provider…' : documents ? 'Preparing files' : 'Preparing media'}</Text>
             <Text
               className="text-success dark:text-success-dark text-[14px] font-bold ml-3"
               style={{ fontVariant: ['tabular-nums'] }}
@@ -87,6 +93,7 @@ export function ConcurrentTransferProgress({
           <Text
             className="text-on-surface-variant dark:text-on-surface-variant-dark text-[13px] mt-0.5"
             style={{ fontVariant: ['tabular-nums'] }}
+            numberOfLines={waitingForProvider ? undefined : 1}
           >
             {preparationStatus}
           </Text>

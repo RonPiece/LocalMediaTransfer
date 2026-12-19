@@ -56,6 +56,8 @@ function PreviewTransfer({ id, progress, onDone, onCancel }: {
   const [showOnlyErrors, setShowOnlyErrors] = React.useState(id === 'transfer-errors');
   const controller: TransferPresentation = {
     ...transferFixture(id, progress), showAllResults, setShowAllResults, showOnlyErrors, setShowOnlyErrors,
+    isCancelling: false,
+    transferSettled: true,
     cancelTransfer: onCancel,
   };
   return <TransferProgressView assets={sampleMedia} onCancel={onCancel} onComplete={onDone} controller={controller} />;
