@@ -126,7 +126,7 @@ internal static class TestHarness
             string managedOrphan = Path.Combine(
                 uploadDirectory,
                 ".ios-1785139292612-159.tmp");
-            string androidManagedOrphan = Path.Combine(
+            string legacyAndroidTemporaryName = Path.Combine(
                 uploadDirectory,
                 ".android-1785139292612-159.tmp");
             string unrelatedTemporaryFile = Path.Combine(
@@ -139,7 +139,7 @@ internal static class TestHarness
                 legacyMetadataDirectory,
                 "migration-marker.txt");
             await File.WriteAllBytesAsync(managedOrphan, [1, 2, 3, 4]);
-            await File.WriteAllBytesAsync(androidManagedOrphan, [1, 2, 3, 4]);
+            await File.WriteAllBytesAsync(legacyAndroidTemporaryName, [1, 2, 3, 4]);
             await File.WriteAllBytesAsync(unrelatedTemporaryFile, [5, 6, 7, 8]);
             Directory.CreateDirectory(legacyMetadataDirectory);
             await File.WriteAllTextAsync(metadataMigrationMarker, "legacy metadata");
@@ -150,8 +150,8 @@ internal static class TestHarness
                 throw new InvalidOperationException(
                     "Server startup removed a user file with a legacy temporary name.");
             }
-            if (File.Exists(androidManagedOrphan))
-                throw new InvalidOperationException("Server startup did not remove a managed orphaned Android upload file.");
+            if (!File.Exists(legacyAndroidTemporaryName))
+                throw new InvalidOperationException("Server startup removed a user file with a legacy Android temporary name.");
             if (!File.Exists(unrelatedTemporaryFile))
             {
                 throw new InvalidOperationException(
