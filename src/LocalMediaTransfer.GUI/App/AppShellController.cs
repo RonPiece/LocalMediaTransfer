@@ -182,7 +182,7 @@ namespace LocalMediaTransfer.GUI.AppServices
 
         private void OnPairingRequested(PairingRequestData request)
         {
-            QueueApproval("mobile:" + request.DeviceId, async xamlRoot =>
+            QueueApproval("mobile:" + request.RequestId, async xamlRoot =>
             {
                 bool approved = await DialogService.ConfirmAsync(
                     xamlRoot,
@@ -192,12 +192,12 @@ namespace LocalMediaTransfer.GUI.AppServices
                     "Deny",
                     ContentDialogButton.Primary);
                 PipeCommandAcknowledgement result = approved
-                    ? await PipeClient.ApproveDeviceAcknowledgedAsync(request.DeviceId)
-                    : await PipeClient.DenyDeviceAcknowledgedAsync(request.DeviceId);
+                    ? await PipeClient.ApproveDeviceAcknowledgedAsync(request.RequestId)
+                    : await PipeClient.DenyDeviceAcknowledgedAsync(request.RequestId);
                 AddNetworkLog(result.Success
                     ? $"Phone {(approved ? "approved" : "denied")}: {request.DeviceName} ({request.IpAddress})"
                     : "Device decision was not applied: " + result.Error);
-            }, () => PipeClient.DenyDeviceAcknowledgedAsync(request.DeviceId));
+            }, () => PipeClient.DenyDeviceAcknowledgedAsync(request.RequestId));
         }
 
         private void OnNativePairingRequested(NativePairingRequestData request)

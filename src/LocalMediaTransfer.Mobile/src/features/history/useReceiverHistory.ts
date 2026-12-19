@@ -49,8 +49,8 @@ export function useReceiverHistory({ isConnected }: { isConnected: boolean }) {
   const confirmClear = React.useCallback(() => {
     const scope = api.url;
     Alert.alert(
-      'Delete receiver history?',
-      'This permanently deletes the saved transfer history from the connected receiver.',
+      'Clear this phone’s results?',
+      'Clear the results shown on this phone for this connection?',
       [
         { text: 'Cancel', style: 'cancel' },
         {

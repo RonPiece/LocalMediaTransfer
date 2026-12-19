@@ -21,6 +21,7 @@ namespace LocalMediaTransfer.GUI.Services
 
     public sealed class PairingRequestData
     {
+        public string RequestId { get; set; } = "";
         public string DeviceId { get; set; } = "";
         public string DeviceName { get; set; } = "";
         public string IpAddress { get; set; } = "";

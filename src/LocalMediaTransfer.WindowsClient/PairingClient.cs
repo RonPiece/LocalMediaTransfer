@@ -14,8 +14,9 @@ public sealed class PairingClient
         string fingerprint = "";
         using HttpClient client = NativeSecurity.CreatePairingClient(
             provisional.HttpsBaseUri, value => fingerprint = value);
-        using HttpResponseMessage response = await client.GetAsync(
-            "/native/v1/identity", cancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/native/v1/identity");
+        using HttpResponseMessage response = await SendControlAsync(client, request,
+            cancellationToken);
         using JsonDocument json = await ReadJsonAsync(response, cancellationToken);
         JsonElement root = json.RootElement;
         if (RequiredString(root, "environment") != environment)
@@ -27,7 +28,7 @@ public sealed class PairingClient
             AdvertisedCertificateFingerprint = fingerprint,
             NativeWindows = new NativeCapability(1,
                 root.TryGetProperty("pairingAvailable", out JsonElement available) &&
-                available.GetBoolean())
+                available.ValueKind == JsonValueKind.True)
         };
     }
 
@@ -42,7 +43,7 @@ public sealed class PairingClient
         string observedFingerprint = "";
         using HttpClient client = NativeSecurity.CreatePairingClient(
             receiver.HttpsBaseUri, value => observedFingerprint = value);
-        using HttpResponseMessage response = await client.PostAsJsonAsync(
+        using HttpResponseMessage response = await PostControlAsync(client,
             "/native/v1/pairing/requests", new
             {
                 protocolVersion = 1,
@@ -71,7 +72,7 @@ public sealed class PairingClient
             session.Receiver.HttpsBaseUri, session.ObservedFingerprint);
         string proof = NativeSecurity.ComputeConfirmationProof(session.Credential,
             session.RequestId, session.ClientNonce);
-        using HttpResponseMessage response = await client.PostAsJsonAsync(
+        using HttpResponseMessage response = await PostControlAsync(client,
             $"/native/v1/pairing/requests/{session.RequestId}/confirm",
             new { proof }, cancellationToken);
         using JsonDocument _ = await ReadJsonAsync(response, cancellationToken);
@@ -86,7 +87,7 @@ public sealed class PairingClient
         while (DateTimeOffset.UtcNow < deadline)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using HttpResponseMessage response = await client.PostAsJsonAsync(
+            using HttpResponseMessage response = await PostControlAsync(client,
                 $"/native/v1/pairing/requests/{session.RequestId}/status",
                 new { clientId = session.ClientId, credential = session.Credential },
                 cancellationToken);
@@ -115,7 +116,8 @@ public sealed class PairingClient
             session.Receiver.HttpsBaseUri, session.ObservedFingerprint);
         using HttpRequestMessage request = new(HttpMethod.Delete,
             $"/native/v1/pairing/requests/{session.RequestId}");
-        using HttpResponseMessage response = await client.SendAsync(request, cancellationToken);
+        using HttpResponseMessage response = await SendControlAsync(client, request,
+            cancellationToken);
         if (response.StatusCode != HttpStatusCode.NotFound)
             using (await ReadJsonAsync(response, cancellationToken)) { }
     }
@@ -146,7 +148,7 @@ public sealed class PairingClient
         using var request = new HttpRequestMessage(HttpMethod.Delete,
             "/native/v1/devices/current");
         request.Headers.Add("X-Device-Credential", receiver.Credential);
-        using HttpResponseMessage response = await client.SendAsync(request,
+        using HttpResponseMessage response = await SendControlAsync(client, request,
             cancellationToken);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             return false;
@@ -160,17 +162,60 @@ public sealed class PairingClient
         return true;
     }
 
+    private static async Task<HttpResponseMessage> PostControlAsync(HttpClient client,
+        string path, object body, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, path)
+            { Content = JsonContent.Create(body) };
+        return await SendControlAsync(client, request, cancellationToken);
+    }
+
+    internal static async Task<HttpResponseMessage> SendControlAsync(HttpClient client,
+        HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            HttpResponseMessage response = await client.SendAsync(request, cancellationToken);
+            if (!IsRedirect(response.StatusCode)) return response;
+            response.Dispose();
+            throw RedirectError();
+        }
+        catch (HttpRequestException exception) when (
+            exception.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
+        {
+            throw ResponseTooLarge(exception);
+        }
+    }
+
     internal static async Task<JsonDocument> ReadJsonAsync(HttpResponseMessage response,
         CancellationToken cancellationToken, bool allowForbidden = false)
     {
+        if (IsRedirect(response.StatusCode)) throw RedirectError();
         JsonDocument json;
-        try { json = await JsonDocument.ParseAsync(
-            await response.Content.ReadAsStreamAsync(cancellationToken),
-            cancellationToken: cancellationToken); }
+        try
+        {
+            // Buffered requests already have the client's limit. This also bounds
+            // acknowledgements read after a ResponseHeadersRead upload.
+            await response.Content.LoadIntoBufferAsync(NativeSecurity.MaxControlResponseBytes)
+                .WaitAsync(cancellationToken);
+            using Stream body = await response.Content.ReadAsStreamAsync(cancellationToken);
+            json = await JsonDocument.ParseAsync(body, cancellationToken: cancellationToken);
+        }
+        catch (HttpRequestException exception) when (
+            exception.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
+        {
+            throw ResponseTooLarge(exception);
+        }
         catch (JsonException exception)
         {
             throw new NativeClientException("invalid_server_response",
                 "The receiver returned an invalid response.", false, exception);
+        }
+        if (json.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            json.Dispose();
+            throw new NativeClientException("invalid_server_response",
+                "The receiver returned an invalid response.");
         }
         if (response.IsSuccessStatusCode ||
             (allowForbidden && response.StatusCode == HttpStatusCode.Forbidden)) return json;
@@ -188,6 +233,16 @@ public sealed class PairingClient
         throw new NativeClientException(code, message, retryable,
             statusCode: response.StatusCode, retryAfter: retryAfter);
     }
+
+    private static bool IsRedirect(HttpStatusCode statusCode) => (int)statusCode is >= 300 and < 400;
+
+    private static NativeClientException RedirectError() => new("receiver_redirect",
+        "The receiver redirected the request. Check its HTTPS address and settings, then try again.");
+
+    private static NativeClientException ResponseTooLarge(HttpRequestException exception) =>
+        new("receiver_response_too_large",
+            "The receiver sent an oversized response. Check the receiver address and try again.",
+            false, exception);
 
     internal static string RequiredString(JsonElement root, string property)
     {

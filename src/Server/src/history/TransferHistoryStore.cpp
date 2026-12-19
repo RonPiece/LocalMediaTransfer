@@ -144,7 +144,10 @@ void TransferHistoryStore::open(const std::string& dbPath) {
         lmt::sqlite::execute(m_db,
             "ALTER TABLE session_files ADD COLUMN avoided_bytes INTEGER NOT NULL DEFAULT 0;", "migrate history");
     }
-    lmt::sqlite::execute(m_db, "PRAGMA user_version=5;", "set history version");
+    if (!historyColumnExists(m_db, "sessions", "owner")) {
+        lmt::sqlite::execute(m_db, "ALTER TABLE sessions ADD COLUMN owner TEXT NOT NULL DEFAULT '';", "bind history owners");
+    }
+    lmt::sqlite::execute(m_db, "PRAGMA user_version=6;", "set history version");
     migration.commit();
     } catch (...) {
         sqlite3_close(m_db);
@@ -155,7 +158,7 @@ void TransferHistoryStore::open(const std::string& dbPath) {
 
 void TransferHistoryStore::recordSession(
     const std::string& payloadJson,
-    const std::string& clientIp) {
+    const std::string& clientIp, const std::string& owner) {
     const json payload = json::parse(payloadJson);
     const std::string sessionId = payload.value("sessionId", "");
     if (sessionId.empty()) {
@@ -171,9 +174,15 @@ void TransferHistoryStore::recordSession(
         throw std::runtime_error("Transfer history is unavailable");
     }
     lmt::sqlite::Transaction transaction(m_db);
+    {
+        lmt::sqlite::Statement conflict(m_db, "SELECT 1 FROM sessions WHERE session_id=? AND owner<>?;");
+        conflict.text(1, sessionId);
+        conflict.text(2, owner);
+        if (conflict.step() == SQLITE_ROW) throw std::invalid_argument("Session ID unavailable");
+    }
     lmt::sqlite::Statement sessionStatement(m_db,
         "INSERT OR REPLACE INTO sessions("
-        "session_id,completed_at,client_ip,selected_files,uploaded_files,"
+        "owner,session_id,completed_at,client_ip,selected_files,uploaded_files,"
         "skipped_files,failed_files,selected_bytes,uploaded_bytes,skipped_bytes,"
         "selected_media_bytes,additional_components_bytes,"
         "selected_media_files,additional_components_files,"
@@ -181,8 +190,9 @@ void TransferHistoryStore::recordSession(
         "check_duration_ms,upload_duration_ms,total_duration_ms,"
         "average_speed_mbps,peak_speed_mbps,retries,selected_assets,expanded_files,"
         "completion_status)"
-        " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?);");
+        " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?);");
     int column = 1;
+    sessionStatement.text(column++, owner);
     sessionStatement.text(column++, sessionId);
     sessionStatement.integer64(column++, payload.value("completedAt", static_cast<int64_t>(0)));
     sessionStatement.text(column++, clientIp);

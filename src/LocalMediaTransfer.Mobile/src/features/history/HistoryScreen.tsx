@@ -166,7 +166,7 @@ export default function HistoryScreen({
 
   const emptyState = !isConnected ? (
     <EmptyState icon="desktop-outline" title="Connect to view history"
-      message="Transfer history is stored by the receiver and is available after a secure connection."
+      message="Connect securely to see this phone’s results stored on the receiver."
       action={<PrimaryButton title="Open Connect" icon="link-outline" onPress={onConnect} />} />
   ) : loading ? (
     <Text className="text-on-surface-variant dark:text-on-surface-variant-dark text-center py-8">Loading history…</Text>
@@ -179,7 +179,7 @@ export default function HistoryScreen({
   return (
     <View className="flex-1 bg-background dark:bg-background-dark">
       <SafeAreaView edges={['top']} className="flex-1">
-        <ScreenHeader title="History" subtitle="Recent history on this receiver" />
+        <ScreenHeader title="History" subtitle="Transfers from this phone during this connection" />
         <FlatList
           data={isConnected ? filtered : []}
           keyExtractor={historyItemKey}

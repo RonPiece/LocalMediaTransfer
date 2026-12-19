@@ -45,14 +45,20 @@ it sends the pairing request. Windows approval remains a separate authorization
 step. Discovery is used for later reconnects only when environment, server ID,
 and fingerprint match the saved trust record.
 
-An iPhone creates a random device ID and a 256-bit credential. The credential is
-stored in the iOS Keychain; Windows stores only its SHA-256 digest.
+The iPhone generates a 256-bit credential per receiver identity and environment.
+Keychain lookup binds the receiver ID to its pinned certificate. An explicitly enabled
+HTTP compatibility pairing uses a fresh credential each time. Windows stores the digest.
 
-1. An authenticated `POST /pair/request` creates a two-minute pending request for an unknown device.
-2. The C++ server sends the request to WinUI over the existing named pipe.
-3. The user allows or denies the request in the Windows application.
-4. iOS polls `POST /pair/status` until approved, denied, or timed out.
-5. An approved credential can be supplied as `X-Upload-Token` on normal requests.
+1. The iPhone makes an anonymous health check, verifies the pairing capability, and sends
+   its device ID and receiver-specific credential to `POST /pair/request` with `credentialVersion: 2`.
+2. Windows queues an immutable two-minute request and sends its random request ID to WinUI.
+   An identical retry returns the same ID. Conflicting pending requests are denied.
+3. The Windows user's decision applies only to that request ID.
+4. The iPhone polls `POST /pair/status`. After approval, it uses its credential for uploads.
+
+Upgrade Windows and iOS together. Trust-store version 3 discards legacy iPhone
+credentials while preserving Windows device approvals. Each upgraded receiver needs a
+fresh iPhone pairing. An older receiver still accepts its old credential until updated or revoked.
 
 Trusted devices are stored beside the transfer-history database. They can be
 revoked from the Windows Security page. Reconnection is user-initiated: opening

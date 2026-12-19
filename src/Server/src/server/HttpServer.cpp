@@ -543,12 +543,13 @@ void HttpServer::setupRoutes(CrowApp& app) {
             const auto clientType = body.value("clientType", "ios");
             const auto name = body.value("deviceName", clientType == "android" ? "Android device" : "iPhone");
             const auto credential = body.value("credential", "");
-            const auto status = m_pairingStore
+            std::string requestId;
+            const auto status = m_pairingStore && body.value("credentialVersion", 0) == 2
                 ? m_pairingStore->request(id, name, credential, req.remote_ip_address,
-                    m_autoApproveKnown.load(), clientType)
+                    m_autoApproveKnown.load(), &requestId, clientType)
                 : PairingStore::Status::Denied;
             if (status == PairingStore::Status::Pending && m_pipeServer) {
-                m_pipeServer->sendPairingRequest(json{{"deviceId", id}, {"deviceName", name},
+                m_pipeServer->sendPairingRequest(json{{"requestId", requestId}, {"deviceId", id}, {"deviceName", name},
                     {"ip", req.remote_ip_address}}.dump());
             }
             if (status == PairingStore::Status::AtCapacity) {
@@ -557,7 +558,9 @@ void HttpServer::setupRoutes(CrowApp& app) {
                     {"environment", m_runtimeEnvironment}}.dump();
             } else {
                 res.code = status == PairingStore::Status::Denied ? 403 : 200;
-                res.body = pairingResponse(status).dump();
+                auto result = pairingResponse(status);
+                if (!requestId.empty()) result["requestId"] = requestId;
+                res.body = result.dump();
             }
         } catch (...) {
             res.code = 400;
@@ -642,15 +645,25 @@ void HttpServer::setupRoutes(CrowApp& app) {
         return res;
     });
 
+    auto telemetryAuthorized = [this](const crow::request& req) {
+        const auto transfer = req.get_header_value("X-Transfer-Id");
+        return transfer.empty() ? validateRequestToken(req) :
+            m_nativeSessionStore && m_nativeSessionStore->authorizeTransfer(getTokenFromRequest(req), transfer);
+    };
+    auto telemetrySessionMatches = [](const crow::request& req, const std::string& session) {
+        const auto transfer = req.get_header_value("X-Transfer-Id");
+        return transfer.empty() ? session.rfind("win-", 0) != 0 : session == "win-" + transfer;
+    };
+
     // ─── Client telemetry log intake ───
     CROW_ROUTE(app, "/client_log")
     .methods("POST"_method)
-    ([this](const crow::request& req) {
+    ([this, telemetryAuthorized, telemetrySessionMatches](const crow::request& req) {
         crow::response res;
         res.add_header("Content-Type", "application/json; charset=utf-8");
         res.add_header("Access-Control-Allow-Origin", "*");
 
-        if (!validateRequestToken(req)) {
+        if (!telemetryAuthorized(req)) {
             res.code = 401;
             res.body = R"({"ok":false,"error":"Unauthorized"})";
             return res;
@@ -667,6 +680,7 @@ void HttpServer::setupRoutes(CrowApp& app) {
 
             const std::string session = sanitizeLogField(
                 body.value("session", "unknown"), 128);
+            if (!telemetrySessionMatches(req, session)) return crow::response(403);
             const std::string level = sanitizeLogField(
                 body.value("level", "INFO"), 16);
             const std::string event = sanitizeLogField(
@@ -719,12 +733,12 @@ void HttpServer::setupRoutes(CrowApp& app) {
     // ─── Configuration ───
     CROW_ROUTE(app, "/client_metrics")
     .methods("POST"_method)
-    ([this](const crow::request& req) {
+    ([this, telemetryAuthorized, telemetrySessionMatches](const crow::request& req) {
         crow::response res;
         res.add_header("Content-Type", "application/json; charset=utf-8");
         res.add_header("Access-Control-Allow-Origin", "*");
 
-        if (!validateRequestToken(req)) {
+        if (!telemetryAuthorized(req)) {
             res.code = 403;
             res.body = json{{"error", "Invalid token"}}.dump();
             return res;
@@ -739,6 +753,7 @@ void HttpServer::setupRoutes(CrowApp& app) {
 
             const double bytesPerSecond = body["bytesPerSecond"].get<double>();
             const std::string sessionId = body.value("sessionId", "");
+            if (!telemetrySessionMatches(req, sessionId)) return crow::response(403);
             if (!std::isfinite(bytesPerSecond) ||
                 bytesPerSecond < 0.0 ||
                 bytesPerSecond > 100.0 * 1024.0 * 1024.0 * 1024.0) {
@@ -991,6 +1006,7 @@ void HttpServer::setupRoutes(CrowApp& app) {
         crow::response res;
         res.add_header("Content-Type", "application/json; charset=utf-8");
         res.add_header("Access-Control-Allow-Origin", "*");
+        if (req.method == "DELETE"_method) return crow::response(403);
         if (!validateRequestToken(req)) {
             res.code = 403;
             res.body = json{{"error", "Invalid token"}}.dump();
@@ -1001,24 +1017,6 @@ void HttpServer::setupRoutes(CrowApp& app) {
             res.body = json{{"error", "Transfer history unavailable"}}.dump();
             return res;
         }
-        if (req.method == "DELETE"_method) {
-            try {
-                m_historyStore->clear();
-                res.code = 200;
-                res.body = R"({"ok":true})";
-            } catch (const std::exception& e) {
-                spdlog::error("Transfer history clear failed: {}", e.what());
-                res.code = 500;
-                res.body = json{{"error", "Transfer history unavailable"}}.dump();
-            }
-            if (res.code == 200 && m_pipeServer) {
-                try { m_pipeServer->sendTransferHistory(m_historyStore->recentSessionsJson()); }
-                catch (const std::exception& e) {
-                    spdlog::warn("Transfer history notification failed: {}", e.what());
-                }
-            }
-            return res;
-        }
         if (req.body.size() > 2 * 1024 * 1024) {
             res.code = 413;
             res.body = json{{"error", "Transfer history payload too large"}}.dump();
@@ -1026,8 +1024,8 @@ void HttpServer::setupRoutes(CrowApp& app) {
         }
         try {
             m_historyStore->recordSession(
-                req.body,
-                req.remote_ip_address);
+                req.body, req.remote_ip_address,
+                credentialOwnerPrefix(getTokenFromRequest(req)));
             res.code = 201;
             res.body = R"({"ok":true})";
         } catch (const json::exception&) {
@@ -1051,25 +1049,7 @@ void HttpServer::setupRoutes(CrowApp& app) {
     });
 
     CROW_ROUTE(app, "/transfer_history/recent")
-    ([this](const crow::request& req) {
-        crow::response res;
-        res.add_header("Content-Type", "application/json; charset=utf-8");
-        if (!validateRequestToken(req)) {
-            res.code = 403;
-            res.body = json{{"error", "Invalid token"}}.dump();
-            return res;
-        }
-        try {
-            if (!m_historyStore) throw std::runtime_error("history unavailable");
-            res.code = 200;
-            res.body = m_historyStore->recentSessionsJson();
-        } catch (const std::exception& e) {
-            spdlog::error("Transfer history read failed: {}", e.what());
-            res.code = 503;
-            res.body = json{{"error", "Transfer history unavailable"}}.dump();
-        }
-        return res;
-    });
+    ([] { return crow::response(403); });
 
     CROW_ROUTE(app, "/settings")
     .methods("GET"_method, "POST"_method)

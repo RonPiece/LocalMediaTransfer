@@ -1042,6 +1042,7 @@ internal static class Program
             type = "pairing_request",
             data = new
             {
+                requestId = "request-1",
                 deviceId = "device-1",
                 deviceName = "trusted\u202Eevil",
                 ip = "192.0.2.1"

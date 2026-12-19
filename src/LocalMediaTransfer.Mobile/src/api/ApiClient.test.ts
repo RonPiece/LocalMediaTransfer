@@ -3,16 +3,13 @@ import { ApiClient } from './ApiClient';
 describe('ApiClient dashboard contracts', () => {
   afterEach(() => jest.restoreAllMocks());
 
-  it('clears history with an authenticated DELETE request', async () => {
+  it('clears only this phone’s results without a network request', async () => {
     const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true } as Response);
     const client = new ApiClient('http://192.168.1.2:8080', 'secret', 'production');
 
     await client.clearHistory();
 
-    expect(fetchMock).toHaveBeenCalledWith('http://192.168.1.2:8080/transfer_history', expect.objectContaining({
-      method: 'DELETE',
-      headers: expect.objectContaining({ 'X-Upload-Token': 'secret' }),
-    }));
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('requests authenticated cleanup for a cancelled iOS upload session', async () => {
@@ -69,33 +66,26 @@ describe('ApiClient dashboard contracts', () => {
     const onUnauthorized = jest.fn();
     client.setAuthenticationFailureHandler(onUnauthorized);
 
-    await expect(client.getHistory()).rejects.toMatchObject({ status: 401 });
+    await expect(client.cancelUploadSession("ios-session")).rejects.toMatchObject({ status: 401 });
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 
-  it('parses cancellation status and detailed receiver-history metrics', async () => {
-    jest.spyOn(global, 'fetch').mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: jest.fn().mockResolvedValue([{
-        sessionId: 'cancelled-session',
-        completionStatus: 'cancelled',
-        checkDurationMs: 8_000,
-        uploadDurationMs: 380_000,
-        retries: 2,
-      }]),
-    } as unknown as Response);
-    const client = new ApiClient('http://192.168.1.2:8080', 'secret', 'production');
-
-    await expect(client.getHistory()).resolves.toEqual([
-      expect.objectContaining({
-        sessionId: 'cancelled-session',
-        completionStatus: 'cancelled',
-        checkDurationMs: 8_000,
-        uploadDurationMs: 380_000,
-        retries: 2,
-      }),
-    ]);
+  it('keeps only this phone’s submitted results for the current connection', async () => {
+    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true } as Response);
+    const client = new ApiClient('http://receiver', 'session', 'production');
+    const payload = {
+      sessionId: 'one', completedAt: 1, completionStatus: 'cancelled', files: [], retries: 2,
+      selectedFiles: 1, uploadedFiles: 0, skippedFiles: 0, failedFiles: 0,
+      selectedBytes: 10, selectedMediaBytes: 10, additionalComponentsBytes: 0,
+      selectedMediaFiles: 1, additionalComponentsFiles: 0, uploadedBytes: 0,
+      skippedBytes: 0, avoidedBytes: 0, finalizationDuplicateBytes: 0,
+      checkDurationMs: 1, uploadDurationMs: 0, totalDurationMs: 1, averageSpeedMBps: 0, peakSpeedMBps: 0,
+    } satisfies import('./types').TransferHistoryPayload;
+    await client.transferHistory(payload);
+    expect(await client.getHistory()).toEqual([payload]);
+    client.setConfig('https://another', 'other');
+    expect(await client.getHistory()).toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('does not treat pairing request denial as a saved-credential auth failure', async () => {

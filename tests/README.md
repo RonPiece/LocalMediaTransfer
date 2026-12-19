@@ -159,6 +159,13 @@ alive and starts its owned test server, closes the WinUI window with `WM_CLOSE`,
 and verifies that both processes exit. It terminates only process IDs observed
 during its own run and safely removes only that GUID-scoped runtime root.
 
+To exercise Send-page recovery from a damaged identity, a null saved receiver
+collection, and an oversized reply in the isolated TEST app, run:
+
+```powershell
+dotnet run --project .\tests\LocalMediaTransfer.GuiSmoke -c Release -- --sender-recovery
+```
+
 To exercise hide-to-tray and tray-exit behavior on the isolated TEST app, run:
 
 ```powershell
