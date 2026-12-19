@@ -164,6 +164,19 @@ Load `$lmt-benchmarking` and read `docs\BENCHMARKING.md` before benchmark work.
   persisted in SQLite and revalidates indexed files before skipping. Benchmark
   integrity uses a separate full-file SHA-256 after timing.
 
+## Integration and Releases
+
+- Use focused branches and draft PRs. For related changes, record the base PR,
+  the intended merge order, and any checks or device evidence still pending.
+  Preserve published history and existing branches. Obtain user approval before
+  merging a PR, pushing a release tag, or publishing a release.
+- Keep product SemVer in `VERSION`. Update it with `scripts/set-version.ps1`
+  when preparing a release. Browser cache versions, native build numbers, and
+  protocol and schema versions follow their own contracts.
+- Use [the release runbook](docs/RELEASING.md) and load `$lmt-release` before
+  preparing a candidate, tag, or artifact set. Record evidence for the exact
+  candidate and distinguish compiler checks from installed-app acceptance.
+
 ## Development Session Records
 
 - This is a repository-wide rule, not an iOS-only rule. It applies regardless
