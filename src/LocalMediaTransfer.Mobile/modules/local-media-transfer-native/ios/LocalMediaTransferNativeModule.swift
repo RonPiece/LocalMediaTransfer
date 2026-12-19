@@ -121,6 +121,9 @@ public final class LocalMediaTransferNativeModule: Module {
   )
   private let thermalMonitor = ThermalMonitor()
   private let uploader = NativeUploadService()
+  @MainActor private lazy var documentPicker = TransferDocumentPicker()
+  private let documentMetadataQueue = DispatchQueue(label: "lmt.document-metadata", qos: .utility)
+  private let documentPreparation = DocumentPreparationService()
   private let photoThumbnails = PhotoThumbnailService()
   private let thumbnailQueue = DispatchQueue(label: "lmt.history-thumbnails", qos: .utility)
 
@@ -221,6 +224,38 @@ public final class LocalMediaTransferNativeModule: Module {
         ]
       })
     }
+
+    AsyncFunction("pickDocumentsAppending") { (ids: [String], promise: Promise) in
+      MainActor.assumeIsolated {
+        self.documentPicker.present(from: self.appContext?.utilities?.currentViewController(), retaining: ids, promise: promise)
+      }
+    }.runOnQueue(.main)
+
+    AsyncFunction("clearDocuments") { (ids: [String]) in
+      MainActor.assumeIsolated { self.documentPicker.clear(ids) }
+    }.runOnQueue(.main)
+
+    AsyncFunction("documentSize") { (id: String, promise: Promise) in
+      guard let url = MainActor.assumeIsolated({ self.documentPicker.source(for: id)?.url }) else {
+        promise.resolve()
+        return
+      }
+      self.documentMetadataQueue.async {
+        let size = DocumentPreparationService.sizeHint(for: url)
+        if let size { promise.resolve(size) } else { promise.resolve() }
+      }
+    }.runOnQueue(.main)
+
+    AsyncFunction("prepareDocumentVersioned") {
+      (sessionRef: String, id: String, fileRef: Int, verifyPreviousVersion: Bool, promise: Promise) in
+      let source = MainActor.assumeIsolated { self.documentPicker.source(for: id) }
+      self.documentPreparation.prepare(
+        source: source, id: id, fileRef: fileRef, sessionRef: sessionRef,
+        verifyPreviousVersion: verifyPreviousVersion, sessions: self.preparationSessions
+      ) { result in
+        promise.resolve(result)
+      }
+    }.runOnQueue(.main)
 
     AsyncFunction("prepareAssetWindow") {
       (

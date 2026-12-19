@@ -1,8 +1,9 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 
-import { SelectedMedia } from '../media/SelectedMedia';
-import { nativeCapabilities } from '../NativeCapabilities';
+import type { TransferAsset } from './TransferAsset';
+import type { SelectedMedia } from '../media/SelectedMedia';
+import { type NativePreparationResult, nativeCapabilities } from '../NativeCapabilities';
 // React Native and TypeScript resolve the .ios/.android module suffixes here.
 // eslint-disable-next-line import/no-unresolved
 import { resolveMediaUri } from '@/platform/resolveMediaUri';
@@ -19,7 +20,7 @@ export const NATIVE_FILENAME_BATCH_SIZE = 250;
 export const METADATA_CONCURRENCY = 8;
 
 function preparationFailure(
-  asset: SelectedMedia,
+  asset: TransferAsset,
   fileRef: number,
   windowIndex: number,
   stage: PreparationFailure['stage'],
@@ -42,7 +43,7 @@ export async function prepareAssetWindow({
   isCancelled,
   onGlobalProgress,
 }: {
-  assets: SelectedMedia[];
+  assets: TransferAsset[];
   sessionRef: string;
   startIndex: number;
   windowIndex: number;
@@ -60,45 +61,61 @@ export async function prepareAssetWindow({
 
   const startedAt = Date.now();
   if (
-    (nativeCapabilities.capabilities?.mediaPreparation ?? nativeCapabilities.available) &&
-    typeof nativeCapabilities.prepareAssetWindow === 'function'
+    (assets[0]?.type === 'file' ? nativeCapabilities.available : (
+      (nativeCapabilities.capabilities?.mediaPreparation ?? nativeCapabilities.available) &&
+      typeof nativeCapabilities.prepareAssetWindow === 'function'
+    ))
   ) {
-    const results = await nativeCapabilities.prepareAssetWindow(
-      sessionRef,
-      assets.map((asset, localIndex) => ({
-        fileRef: startIndex + localIndex + 1,
-        assetId: asset.id,
-        ...(asset.nativeReference ? { nativeReference: asset.nativeReference } : {}),
-      })),
-      { includeAdditionalMediaComponents },
-      (completedAssets, nativeTotalAssets) => {
-        if (isCancelled() || nativeTotalAssets !== assets.length) return;
-        const clampedCompleted = Math.max(0, Math.min(assets.length, completedAssets));
-        const currentAsset = assets[Math.max(0, clampedCompleted - 1)] ?? assets[0];
-        if (!currentAsset) return;
-        onGlobalProgress({
-          bytesSent: 0,
-          totalBytes: 0,
-          acknowledgedMediaBytes: 0,
-          plannedUploadMediaBytes: 0,
-          rateSampledAt: 0,
-          currentMediaMBps: 0,
-          averageMediaMBps: 0,
-          peakMediaMBps: 0,
-          currentEncodedMBps: 0,
-          currentIndex: alreadyPreparedFiles + clampedCompleted,
-          currentAsset,
-          status: 'preparing',
-          preparedFiles: alreadyPreparedFiles + clampedCompleted,
-          readyFiles: alreadyReadyFiles,
-          totalFiles: totalSelectedFiles,
-          preparationComplete: false,
-          discoveredBytes: alreadyDiscoveredBytes,
-          thermalState: 'nominal',
-          thermalControl: 'normal',
-        });
-      },
-    );
+    const document = assets[0];
+    const isDocument = document?.type === 'file';
+    let results: NativePreparationResult[];
+    if (isDocument) {
+      if (assets.length !== 1) throw new Error('Files uses one document per preparation window');
+      const result = await nativeCapabilities.prepareDocument(
+        sessionRef, document.id, startIndex + 1, document.verifyPreviousVersion === true,
+      );
+      results = result ? [result] : [];
+    } else {
+      results = await nativeCapabilities.prepareAssetWindow(
+        sessionRef,
+        assets.map((asset, localIndex) => {
+          if (asset.type === 'file') throw new Error('Files and media require separate preparation windows');
+          return {
+            fileRef: startIndex + localIndex + 1,
+            assetId: asset.id,
+            ...(asset.nativeReference ? { nativeReference: asset.nativeReference } : {}),
+          };
+        }),
+        { includeAdditionalMediaComponents },
+        (completedAssets, nativeTotalAssets) => {
+          if (isCancelled() || nativeTotalAssets !== assets.length) return;
+          const clampedCompleted = Math.max(0, Math.min(assets.length, completedAssets));
+          const currentAsset = assets[Math.max(0, clampedCompleted - 1)] ?? assets[0];
+          if (!currentAsset) return;
+          onGlobalProgress({
+            bytesSent: 0,
+            totalBytes: 0,
+            acknowledgedMediaBytes: 0,
+            plannedUploadMediaBytes: 0,
+            rateSampledAt: 0,
+            currentMediaMBps: 0,
+            averageMediaMBps: 0,
+            peakMediaMBps: 0,
+            currentEncodedMBps: 0,
+            currentIndex: alreadyPreparedFiles + clampedCompleted,
+            currentAsset,
+            status: 'preparing',
+            preparedFiles: alreadyPreparedFiles + clampedCompleted,
+            readyFiles: alreadyReadyFiles,
+            totalFiles: totalSelectedFiles,
+            preparationComplete: false,
+            discoveredBytes: alreadyDiscoveredBytes,
+            thermalState: 'nominal',
+            thermalControl: 'normal',
+          });
+        },
+      );
+    }
     if (isCancelled()) return null;
     const resultsByAssetId = new Map<string, typeof results>();
     const resultsByFileRef = new Map<number, typeof results>();
@@ -131,7 +148,7 @@ export async function prepareAssetWindow({
           sourceFileRef,
           windowIndex,
           'rendition',
-          'asset-info-unavailable',
+          isDocument ? 'document-unavailable' : 'asset-info-unavailable',
         ));
       }
       for (const result of assetResults) {
@@ -171,7 +188,7 @@ export async function prepareAssetWindow({
           size: result.sizeBytes,
           computedHash: '',
           transferFilename: result.transferFilename,
-          filenameSource: Platform.OS === 'android' ? 'android-provider' : 'apple-resource',
+          filenameSource: isDocument ? 'document' : Platform.OS === 'android' ? 'android-provider' : 'apple-resource',
           temporary: result.temporary,
           contentType: result.contentType,
           materializationPath: result.materializationPath,
@@ -210,7 +227,7 @@ export async function prepareAssetWindow({
       failures,
       preparationDurationMs: Date.now() - startedAt,
       filenameResolutionDurationMs: Date.now() - startedAt,
-      filenameResolutionAppleCount: Platform.OS === 'ios' ? files.length : 0,
+      filenameResolutionAppleCount: !isDocument && Platform.OS === 'ios' ? files.length : 0,
       discoveredBytes,
       selectedMediaBytes,
       additionalComponentsBytes,
@@ -236,6 +253,10 @@ export async function prepareAssetWindow({
       if (localIndex >= assets.length) return;
       const asset = assets[localIndex];
       const fileRef = startIndex + localIndex + 1;
+      if (asset.type === 'file') {
+        failures.push(preparationFailure(asset, fileRef, windowIndex, 'rendition', 'document-unavailable'));
+        continue;
+      }
       const nativeUri = await resolveMediaUri(asset);
       try {
         const info = await FileSystem.getInfoAsync(nativeUri);

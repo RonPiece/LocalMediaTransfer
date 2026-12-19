@@ -5,7 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useKeepAwake } from 'expo-keep-awake';
 
 import AppHeader from '@/components/AppHeader';
-import { SelectedMedia } from '@/services/media/SelectedMedia';
+import type { TransferAsset } from '@/services/upload/TransferAsset';
 import { actionAppearance, useReduceMotionEnabled, useThemePalette } from '@/theme';
 import { RecentActivityPanel } from './components/RecentActivityPanel';
 import { ConcurrentTransferProgress } from './components/ConcurrentTransferProgress';
@@ -24,13 +24,14 @@ export function transferProgressLayout(_width: number, height: number) {
 }
 
 interface TransferProgressScreenProps {
-  assets: SelectedMedia[];
+  assets: TransferAsset[];
   onCancel: () => void;
   onComplete: () => void;
   preparationMode?: PreparationMode;
   skipExactDuplicates?: boolean;
   includeAdditionalMediaComponents?: boolean;
   onTerminalStateChange?: (finished: boolean) => void;
+  onRetryFailedFiles?: (ids: string[]) => void;
 }
 
 const ActiveTransferKeepAwake = React.memo(function ActiveTransferKeepAwake() {
@@ -43,7 +44,10 @@ export default function TransferProgressScreen({
   onComplete,
   ...props
 }: TransferProgressScreenProps) {
-  const controller = useTransferController(props);
+  const controller = useTransferController({
+    ...props,
+    retainDocumentHandles: props.assets[0]?.type === 'file' && !!props.onRetryFailedFiles,
+  });
   return <>
     {!controller.isFinished && <ActiveTransferKeepAwake />}
     <TransferProgressView {...props} onComplete={onComplete} onTerminalStateChange={onTerminalStateChange} controller={controller} />
@@ -58,8 +62,10 @@ export function TransferProgressView({
   onComplete,
   includeAdditionalMediaComponents = false,
   onTerminalStateChange,
+  onRetryFailedFiles,
   controller,
 }: TransferProgressScreenProps & { controller: TransferPresentation }) {
+  const documents = assets[0]?.type === 'file';
   const palette = useThemePalette();
   const reduceMotion = useReduceMotionEnabled();
   const completionEntrance = useAnimatedValue(0);
@@ -72,6 +78,8 @@ export function TransferProgressView({
     etaText,
     completionSummary,
     isFinished,
+    isCancelling,
+    transferSettled,
     phase,
     hasUploadStarted,
     queueCatchUpVisible,
@@ -97,6 +105,14 @@ export function TransferProgressView({
   const skipCount = summary.skipped;
   const successCount = summary.success;
   const processedCount = successCount + skipCount + errorCount;
+  const retryIds = documents && isFinished
+    ? resultList.flatMap(item => (
+      item.status === 'error' && item.assetId && item.errorCode !== 'file-empty' &&
+      item.errorCode !== 'document-too-large' && item.errorCode !== 'document-not-file' &&
+      item.errorCode !== 'document-provider-timeout' && item.errorCode !== 'document-reselect-required' &&
+      item.errorCode !== 'document-version-changed' ? [item.assetId] : []
+    ))
+    : [];
   const displayedTotalFiles = Math.max(
     completionSummary?.expandedFiles ?? totalTransferFiles,
     processedCount,
@@ -124,9 +140,10 @@ export function TransferProgressView({
   }, [setShowAllResults, setShowOnlyErrors]);
   const closeResultsModal = React.useCallback(() => setShowAllResults(false), [setShowAllResults]);
 
+  const canLeaveResults = isFinished && (!documents || !onRetryFailedFiles || transferSettled);
   React.useEffect(() => {
-    onTerminalStateChange?.(isFinished);
-  }, [isFinished, onTerminalStateChange]);
+    onTerminalStateChange?.(canLeaveResults);
+  }, [canLeaveResults, onTerminalStateChange]);
 
   React.useEffect(() => {
     if (!isFinished) return;
@@ -179,6 +196,7 @@ export function TransferProgressView({
             includeAdditionalMediaComponents={includeAdditionalMediaComponents}
             automaticallyStreamsLargeSelection={automaticallyStreamsLargeSelection}
             queueCatchUpVisible={queueCatchUpVisible}
+            documents={documents}
             compact={compactHeight}
           />
         )}
@@ -195,7 +213,7 @@ export function TransferProgressView({
         {!isFinished && (
           <TransferStatsBar
             itemsRemaining={itemsRemaining}
-            remainingLabel={preparationComplete ? transferText.filesLeft : 'Media left to analyze'}
+            remainingLabel={preparationComplete ? transferText.filesLeft : documents ? 'Files left to prepare' : 'Media left to analyze'}
             transferredBytes={progressBytes}
             currentMediaMBps={currentMediaMBps}
             timeLabel={timeLabel}
@@ -244,12 +262,14 @@ export function TransferProgressView({
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel={transferText.cancelTransfer}
+            accessibilityState={{ disabled: isCancelling, busy: isCancelling }}
+            disabled={isCancelling}
             onPress={cancelTransfer}
             activeOpacity={actionAppearance(palette, 'destructive').activeOpacity}
             className="w-full h-14 rounded-xl items-center justify-center flex-row bg-error-soft dark:bg-error-soft-dark border border-border dark:border-border-dark"
           >
             <Ionicons name="close-circle-outline" size={20} color={palette.error} />
-            <Text className="text-error dark:text-error-dark text-lg font-semibold ml-2">{transferText.cancelTransfer}</Text>
+            <Text className="text-error dark:text-error-dark text-lg font-semibold ml-2">{isCancelling ? 'Cancelling…' : transferText.cancelTransfer}</Text>
           </TouchableOpacity>
           </View>
         )}
@@ -257,9 +277,22 @@ export function TransferProgressView({
 
       {isFinished && (
         <View testID="transfer-completion-footer" style={[styles.footer, { backgroundColor: palette.surface, borderTopColor: palette.separator }]}>
+          {!!retryIds.length && onRetryFailedFiles && (
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityState={{ disabled: !transferSettled }}
+              disabled={!transferSettled}
+              onPress={() => onRetryFailedFiles(retryIds)}
+              className="min-h-[44px] items-center justify-center mb-2"
+            >
+              <Text className="text-primary dark:text-primary-dark font-semibold">Retry failed files</Text>
+            </TouchableOpacity>
+          )}
           <TouchableOpacity
             accessibilityRole="button"
             accessibilityLabel={transferText.done}
+            accessibilityState={{ disabled: !canLeaveResults }}
+            disabled={!canLeaveResults}
             onPress={onComplete}
             activeOpacity={actionAppearance(palette, 'primary').activeOpacity}
             style={[styles.doneButton, actionAppearance(palette, 'primary').container]}

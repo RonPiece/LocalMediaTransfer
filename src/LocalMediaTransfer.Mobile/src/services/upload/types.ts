@@ -1,5 +1,5 @@
 import { PreflightAction } from '@/api/types';
-import { SelectedMedia } from '../media/SelectedMedia';
+import type { TransferAsset } from './TransferAsset';
 import type {
   MediaComponentSemantics,
   MediaMaterializationPath,
@@ -12,11 +12,11 @@ export type ThermalState = 'unknown' | 'nominal' | 'fair' | 'serious' | 'critica
 export type ThermalPolicy = 'monitor-only' | 'adaptive';
 export type PreparationMode = 'prepare-first' | 'streaming';
 export type TransferCompletionStatus = 'completed' | 'mixed' | 'cancelled' | 'fatal';
-export type PreparationActivity = 'preparing' | 'checking' | 'waiting' | 'complete';
+export type PreparationActivity = 'provider' | 'preparing' | 'checking' | 'waiting' | 'complete';
 export type DuplicateCheckStage = 'finding-matches' | 'checking-contents' | 'verifying-windows';
 
 export type PreparedUploadFile = {
-  asset: SelectedMedia;
+  asset: TransferAsset;
   variantId: string;
   mediaRole: MediaVariantRole;
   componentSemantics: MediaComponentSemantics;
@@ -28,7 +28,7 @@ export type PreparedUploadFile = {
   computedHash: string;
   contentDigest?: string;
   transferFilename: string;
-  filenameSource: 'apple-resource' | 'android-provider' | 'expo-fallback';
+  filenameSource: 'apple-resource' | 'android-provider' | 'expo-fallback' | 'document';
   temporary?: boolean;
   contentType?: string;
   materializationPath?: MediaMaterializationPath;
@@ -41,7 +41,7 @@ export type PreparedUploadFile = {
 };
 
 export type PreparationFailure = {
-  asset: SelectedMedia;
+  asset: TransferAsset;
   itemId: string;
   mediaRole?: MediaVariantRole;
   componentSemantics?: MediaComponentSemantics;
@@ -152,7 +152,7 @@ export interface GlobalProgress {
   peakMediaMBps: number;
   currentEncodedMBps: number;
   currentIndex: number;
-  currentAsset: SelectedMedia;
+  currentAsset: TransferAsset;
   status?: 'preparing' | 'checking' | 'waiting' | 'uploading' | 'skipped' | 'failed';
   preparationActivity?: PreparationActivity;
   preparedFiles?: number;
@@ -222,6 +222,7 @@ export type UploadObserver = {
 };
 
 export type UploadOptions = {
+  retainDocumentHandles?: boolean;
   preparationMode: PreparationMode;
   thermalPolicy?: ThermalPolicy;
   skipExactDuplicates?: boolean;

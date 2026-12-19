@@ -1,7 +1,7 @@
 import { AlertButton } from 'react-native';
 
 export type MainTab = 'home' | 'transfers' | 'connect' | 'history' | 'settings';
-export type ScreenState = MainTab | 'picker' | 'transfer';
+export type ScreenState = MainTab | 'picker' | 'file-review' | 'transfer';
 export type ConnectionHealthStatus = 'idle' | 'checking' | 'connected' | 'retrying' | 'disconnected';
 
 export type ConnectionSecurityState = {
