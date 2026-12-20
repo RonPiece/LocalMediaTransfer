@@ -24,6 +24,7 @@ import { useReceiverHistory } from '@/features/history/useReceiverHistory';
 import { pruneProblemPreviews } from '@/services/history/ProblemPreviewStore';
 import { PreviewWorkspace } from '@lmt/ui-preview';
 import { createActiveConnection } from '@/features/connection/connectionPresentation';
+import { developerReportsAvailable } from '@/services/diagnostics/DiagnosticStorage';
 
 export default function AppShell() {
   const requestedEnvironment = mobileClientEnvironment(nativeCapabilities.available);
@@ -52,6 +53,7 @@ function MatchedAppShell() {
     preparationMode: PreparationMode;
     skipExactDuplicates: boolean;
     includeAdditionalMediaComponents: boolean;
+    developerCheckRevision?: number;
   }>({
     preparationMode: 'prepare-first',
     skipExactDuplicates: true,
@@ -218,12 +220,13 @@ function MatchedAppShell() {
     }
   }, [connectTrusted, savedReceiver, setIsConnecting, showAlertOnce]);
 
-  const handleTransfer = React.useCallback((assets: TransferAsset[]) => {
+  const handleTransfer = React.useCallback((assets: TransferAsset[], developerCheckRevision?: number) => {
     const includeComponents = Platform.OS === 'ios' && assets[0]?.type !== 'file' && includeAdditionalMediaComponents;
     setActiveTransferPreferences({
       preparationMode,
       skipExactDuplicates,
       includeAdditionalMediaComponents: includeComponents,
+      developerCheckRevision,
     });
     const selectionSessionId = `selection-${Date.now()}`;
     setSelectedAssets(assets.map(asset => ({ ...asset, selectionSessionId })));
@@ -288,6 +291,10 @@ function MatchedAppShell() {
           onSend: fileSelection.send,
         },
         onTransfer: handleTransfer,
+        developerCheckRevision: activeTransferPreferences.developerCheckRevision,
+        onRunDeveloperFilesCheck: developerReportsAvailable() && nativeCapabilities.filesAvailable
+          ? () => void fileSelection.open(true)
+          : undefined,
         onCancelPicker: () => setAppState('home'),
         onCancelTransfer: () => {
           setSelectedAssets([]);

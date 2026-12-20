@@ -16,6 +16,8 @@ import type { PreparationMode } from '@/services/upload/types';
 import { sampleActiveConnection, sampleDiscoveredServers, sampleHistory, sampleMedia, sampleSavedReceiver, transferFixture } from './fixtures';
 import { PreviewScenario, PreviewScreen } from './scenarios';
 import { PreviewMediaPicker } from './PreviewMediaPicker';
+import { UiPreviewContext } from './UiPreviewContext';
+import type { DiagnosticReportSummary } from '@/services/diagnostics/DiagnosticStore';
 
 const secure = { mode: 'https', certificateVerified: true, tlsVersion: 'TLS 1.3' } as const;
 const disconnected = { mode: 'disconnected', certificateVerified: false } as const;
@@ -63,19 +65,43 @@ function PreviewTransfer({ id, progress, onDone, onCancel }: {
   return <TransferProgressView assets={sampleMedia} onCancel={onCancel} onComplete={onDone} controller={controller} />;
 }
 
-function PreviewSettings({ connected }: { connected: boolean }) {
+const diagnosticReports: DiagnosticReportSummary[] = [{
+  path: 'preview://diagnostics/mixed', schemaVersion: 6, startedAt: Date.UTC(2026, 9, 19, 12),
+  completionStatus: 'mixed', selectedAssets: 5, selectedFiles: 5, environment: 'test',
+  outcomes: { uploaded: 3, skipped: 1, failed: 1 },
+}, {
+  path: 'preview://diagnostics/completed', schemaVersion: 6, startedAt: Date.UTC(2026, 9, 19, 10),
+  completionStatus: 'completed', selectedAssets: 2, selectedFiles: 2, environment: 'test',
+  outcomes: { uploaded: 2, skipped: 0, failed: 0 },
+}];
+
+async function previewDiagnosticShare() {
+  Alert.alert('Sample diagnostic report', 'Sharing is simulated in UI Preview.');
+  return true;
+}
+
+const previewDiagnostics = {
+  listReports: async () => diagnosticReports,
+  exportReport: previewDiagnosticShare,
+  exportAll: previewDiagnosticShare,
+};
+
+function PreviewSettings({ connected, showSampleReports }: { connected: boolean; showSampleReports: boolean }) {
+  const context = React.useContext(UiPreviewContext);
   const [nearby, setNearby] = React.useState(false);
   const [http, setHttp] = React.useState(false);
   const [mode, setMode] = React.useState<PreparationMode>('streaming');
   const [duplicates, setDuplicates] = React.useState(true);
   const [components, setComponents] = React.useState(false);
-  return <SettingsScreen isConnected={connected} connectionSecurity={connected ? secure : disconnected}
+  return <UiPreviewContext.Provider value={showSampleReports ? { ...context, diagnostics: previewDiagnostics } : context}>
+    <SettingsScreen isConnected={connected} connectionSecurity={connected ? secure : disconnected}
     nativeHttpsAvailable nearbyDiscoveryEnabled={nearby} allowInsecureHttp={http}
     preparationMode={mode} skipExactDuplicates={duplicates} includeAdditionalMediaComponents={components}
     onNearbyDiscoveryChange={setNearby} onAllowInsecureHttpChange={setHttp}
     onExplainUnencryptedHttp={() => Alert.alert('Unencrypted HTTP', 'Sample compatibility explanation. No preference is saved.')}
     onPreparationModeChange={setMode} onSkipExactDuplicatesChange={setDuplicates}
-    onIncludeAdditionalMediaComponentsChange={setComponents} />;
+    onIncludeAdditionalMediaComponentsChange={setComponents} />
+  </UiPreviewContext.Provider>;
 }
 
 export function PreviewScene({ scenario, transferId, progress, go, onCatalog }: {
@@ -103,7 +129,7 @@ export function PreviewScene({ scenario, transferId, progress, go, onCatalog }: 
   </>;
   else if (screen === 'connect') page = <PreviewConnection id={id} go={go} />;
   else if (screen === 'media') page = <PreviewMediaPicker id={id} onTransfer={() => go('transfer', 'preparing')} onClose={onCatalog} />;
-  else if (screen === 'settings') page = <PreviewSettings connected={connected} />;
+  else if (screen === 'settings') page = <PreviewSettings connected={connected} showSampleReports={id === 'settings-diagnostics'} />;
   else if (screen === 'history') page = <>
     <HistoryScreen isConnected={connected} items={items} loading={loading} error={error}
       onRefresh={retry} onClear={() => setCleared(true)} onConnect={() => go('connect')} />

@@ -220,6 +220,26 @@ export class ApiClient {
     return globalThis.fetch(url, init);
   }
 
+  public async sendDeveloperReport(body: string, expectedRevision: number): Promise<boolean> {
+    const server = this.serverUrl;
+    if (this.expectedEnvironment !== 'test' || !server?.startsWith('https://') ||
+      !this.token || expectedRevision !== this.configRevision) return false;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    try {
+      const response = await this.transportFetch(`${server}/developer_report`, {
+        method: 'POST',
+        headers: this.headers,
+        body,
+        signal: controller.signal,
+      });
+      if (!response.ok || this.configRevision !== expectedRevision) return false;
+      return (await this.readJson(response) as { saved?: unknown } | null)?.saved === true;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
   public async pingServer(options: PingServerOptions = {}): Promise<boolean> {
     if (!this.serverUrl) return false;
     this.connectionFailureReason = null;

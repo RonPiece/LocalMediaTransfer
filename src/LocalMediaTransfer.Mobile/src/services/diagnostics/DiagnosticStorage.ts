@@ -1,12 +1,21 @@
-import { Share } from 'react-native';
+import { Platform, Share } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
+import { configuredMobileEnvironment } from '@/config/runtimeEnvironment';
+import { nativeCapabilities } from '../NativeCapabilities';
 import { TransferDiagnosticReport, DiagnosticReportSummary } from './DiagnosticTypes';
 import { copyPreflightMetrics, copyUploadTiming, selectPreflightWindowSamples } from './DiagnosticAggregation';
 
 const REPORT_DIRECTORY = `${FileSystem.documentDirectory ?? ''}lmt-diagnostics`;
 const MAX_REPORTS = 5;
+export const DEVELOPER_REPORT_LIMIT = 25;
 const MAX_TOTAL_BYTES = 5 * 1024 * 1024;
 const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function developerReportsAvailable(): boolean {
+  return __DEV__ && Platform.OS === 'ios' && configuredMobileEnvironment() === 'test' &&
+    nativeCapabilities.available && nativeCapabilities.getInstalledEnvironment() === 'test';
+}
+
 export function filesystemAvailable(): boolean {
   return Boolean(
     FileSystem.documentDirectory &&
@@ -20,7 +29,7 @@ async function ensureDirectory(): Promise<void> {
   await FileSystem.makeDirectoryAsync(REPORT_DIRECTORY, { intermediates: true });
 }
 
-function reportPath(sessionRef: string): string {
+export function diagnosticReportPath(sessionRef: string): string {
   if (!/^[a-z0-9-]{1,64}$/i.test(sessionRef)) {
     throw new Error('Invalid diagnostic session reference');
   }
@@ -33,6 +42,7 @@ function allowListedReport(
   return {
     schemaVersion: 6,
     sessionRef: report.sessionRef,
+    ...(report.developerScenario === 'ios-files' && { developerScenario: report.developerScenario }),
     appVersion: report.appVersion,
     environment: report.environment,
     transport: report.transport,
@@ -183,11 +193,12 @@ async function pruneReports(): Promise<void> {
     };
   }));
   reports.sort((left, right) => right.modifiedAt - left.modifiedAt);
+  const maxReports = developerReportsAvailable() ? DEVELOPER_REPORT_LIMIT : MAX_REPORTS;
   let retainedBytes = 0;
   for (let index = 0; index < reports.length; index += 1) {
     const report = reports[index];
     const expired = report.modifiedAt > 0 && now - report.modifiedAt > MAX_AGE_MS;
-    const overCount = index >= MAX_REPORTS;
+    const overCount = index >= maxReports;
     const overBytes = retainedBytes + report.size > MAX_TOTAL_BYTES;
     if (expired || overCount || overBytes) {
       await FileSystem.deleteAsync(report.path, { idempotent: true });
@@ -203,7 +214,7 @@ export async function persistDiagnosticReport(
   if (!filesystemAvailable()) return;
   await ensureDirectory();
   const sanitizedReport = allowListedReport(report);
-  const destination = reportPath(sanitizedReport.sessionRef);
+  const destination = diagnosticReportPath(sanitizedReport.sessionRef);
   const temporary = `${destination}.tmp`;
   await FileSystem.deleteAsync(temporary, { idempotent: true });
   await FileSystem.writeAsStringAsync(temporary, JSON.stringify(sanitizedReport));
@@ -241,6 +252,12 @@ export async function listDiagnosticReports(): Promise<DiagnosticReportSummary[]
       ) {
         continue;
       }
+      const { uploadedFiles, skippedFiles, failedFiles } = parsed;
+      const isCount = (count: unknown): count is number =>
+        typeof count === 'number' && Number.isSafeInteger(count) && count >= 0;
+      const outcomes = isCount(uploadedFiles) && isCount(skippedFiles) && isCount(failedFiles)
+        ? { uploaded: uploadedFiles, skipped: skippedFiles, failed: failedFiles }
+        : undefined;
       reports.push({
         path,
         schemaVersion: typeof parsed.schemaVersion === 'number' ? parsed.schemaVersion : 0,
@@ -254,6 +271,8 @@ export async function listDiagnosticReports(): Promise<DiagnosticReportSummary[]
           : parsed.selectedFiles,
         selectedFiles: parsed.selectedFiles,
         environment: parsed.environment,
+        ...(parsed.developerScenario === 'ios-files' && { developerScenario: parsed.developerScenario }),
+        ...(outcomes && { outcomes }),
         modifiedAt,
       });
     } catch {
@@ -262,7 +281,8 @@ export async function listDiagnosticReports(): Promise<DiagnosticReportSummary[]
   }
   reports.sort((left, right) =>
     right.startedAt - left.startedAt || right.modifiedAt - left.modifiedAt);
-  return reports.slice(0, MAX_REPORTS).map(({ modifiedAt: _modifiedAt, ...report }) => report);
+  const maxReports = developerReportsAvailable() ? DEVELOPER_REPORT_LIMIT : MAX_REPORTS;
+  return reports.slice(0, maxReports).map(({ modifiedAt: _modifiedAt, ...report }) => report);
 }
 
 export async function latestDiagnosticReportPath(): Promise<string | null> {
@@ -288,6 +308,28 @@ export async function exportLatestDiagnosticReport(): Promise<boolean> {
 
 export async function exportAllDiagnosticReports(): Promise<boolean> {
   const reports = await listDiagnosticReports();
+  return exportDiagnosticBundle(reports);
+}
+
+export async function exportSelectedDiagnosticReports(paths: readonly string[]): Promise<boolean> {
+  if (!developerReportsAvailable() || paths.length === 0) return false;
+  const selectedPaths = new Set(paths);
+  const reports = (await listDiagnosticReports()).filter(report => selectedPaths.has(report.path));
+  if (reports.length !== selectedPaths.size) return false;
+  return exportDiagnosticBundle(reports);
+}
+
+export async function readFinishedDeveloperReport(path: string): Promise<string | null> {
+  if (!developerReportsAvailable() || !path.startsWith(`${REPORT_DIRECTORY}/`) ||
+    !/^transfer-[a-z0-9-]{1,64}\.json$/i.test(path.slice(REPORT_DIRECTORY.length + 1))) return null;
+  const body = await FileSystem.readAsStringAsync(path);
+  const report = JSON.parse(body) as Partial<TransferDiagnosticReport>;
+  return report.environment === 'test' && report.schemaVersion === 6 &&
+    ['completed', 'mixed', 'cancelled', 'fatal'].some(status => status === report.completionStatus) &&
+    typeof report.completedAt === 'number' ? body : null;
+}
+
+async function exportDiagnosticBundle(reports: DiagnosticReportSummary[]): Promise<boolean> {
   if (reports.length === 0 || !filesystemAvailable()) return false;
   const reportBodies = await Promise.all(reports.map(async report =>
     JSON.parse(await FileSystem.readAsStringAsync(report.path)) as TransferDiagnosticReport));

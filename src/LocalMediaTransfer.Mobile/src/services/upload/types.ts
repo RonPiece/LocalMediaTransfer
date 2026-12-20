@@ -172,6 +172,7 @@ export interface GlobalProgress {
 }
 
 export type UploadSummary = {
+  developerReportSent?: boolean;
   sessionId: string;
   selectedAssets?: number;
   expandedFiles?: number;
@@ -222,6 +223,7 @@ export type UploadObserver = {
 };
 
 export type UploadOptions = {
+  developerCheckRevision?: number;
   retainDocumentHandles?: boolean;
   preparationMode: PreparationMode;
   thermalPolicy?: ThermalPolicy;

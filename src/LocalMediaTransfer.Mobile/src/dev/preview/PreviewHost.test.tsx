@@ -141,6 +141,16 @@ describe('TEST UI Preview workspace', () => {
     expect(listDiagnosticReports).not.toHaveBeenCalled();
   });
 
+  it('shows synthetic diagnostic outcomes without loading stored reports', async () => {
+    jest.mocked(listDiagnosticReports).mockClear();
+    const screen = openCatalog();
+    fireEvent.press(screen.getByText('Settings'));
+    fireEvent.press(screen.getByLabelText('Preview Diagnostic reports'));
+    expect(await screen.findByText('3 uploaded · 1 skipped · 1 failed')).toBeTruthy();
+    expect(screen.getByText('Completed with issues')).toBeTruthy();
+    expect(listDiagnosticReports).not.toHaveBeenCalled();
+  });
+
   it('holds a first-load history state without accidentally showing populated rows', () => {
     const screen = openCatalog();
     fireEvent.press(screen.getByText('History'));

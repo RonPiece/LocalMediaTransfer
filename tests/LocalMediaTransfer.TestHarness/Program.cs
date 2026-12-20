@@ -1809,6 +1809,7 @@ internal static class TestHarness
         using JsonDocument verifiedBody = JsonDocument.Parse(await verified.Content.ReadAsStringAsync());
         if (verifiedBody.RootElement.GetProperty("environment").GetString() != "test")
             throw new InvalidOperationException("Token verification omitted the test environment.");
+        await VerifyDeveloperReportsAsync(context, http, credential);
         await VerifyUploadOwnershipAsync(context, credential);
 
         const string androidId = "harness-android-device";
@@ -1877,6 +1878,50 @@ internal static class TestHarness
             AssertEqual(4096 + marker, read.RootElement.GetProperty("data").GetString()!.Length,
                 "Concurrent settings reads returned an inconsistent document.");
         }));
+    }
+
+    private static async Task VerifyDeveloperReportsAsync(
+        HarnessContext context, HttpClient http, string deviceCredential)
+    {
+        Console.WriteLine("Verifying isolated TEST report delivery and safe replay...");
+        using var certificate = X509Certificate2.CreateFromPem(
+            File.ReadAllText(Path.Combine(context.TlsDirectory, "server-cert.pem")));
+        using var handler = new HttpClientHandler
+        {
+            ServerCertificateCustomValidationCallback = (_, presented, _, _) =>
+                presented != null && presented.RawData.AsSpan().SequenceEqual(certificate.RawData),
+        };
+        using var https = new HttpClient(handler)
+        {
+            BaseAddress = new Uri($"https://127.0.0.1:{context.HttpsPort}"),
+            Timeout = TimeSpan.FromSeconds(10),
+        };
+        const string report = """
+            {"schemaVersion":6,"environment":"test","sessionRef":"harness-report","completionStatus":"completed","completedAt":1}
+            """;
+        const string route = "/developer_report";
+
+        async Task VerifyStatus(HttpClient client, string token, string body, HttpStatusCode expected)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, route);
+            request.Headers.Add("X-Upload-Token", token);
+            request.Content = new StringContent(body, Encoding.UTF8, "application/json");
+            using var response = await client.SendAsync(request);
+            if (response.StatusCode != expected)
+                throw new InvalidOperationException($"Expected developer report HTTP {expected}, received {response.StatusCode}.");
+        }
+
+        using var plainHttp = new HttpClient { BaseAddress = http.BaseAddress };
+        await VerifyStatus(plainHttp, deviceCredential, report, HttpStatusCode.NotFound);
+        await VerifyStatus(https, context.Token, report, HttpStatusCode.Unauthorized);
+        await VerifyStatus(https, deviceCredential, report.Replace("\"test\"", "\"production\""), HttpStatusCode.BadRequest);
+        await VerifyStatus(https, deviceCredential, report, HttpStatusCode.Created);
+        await VerifyStatus(https, deviceCredential, report, HttpStatusCode.OK);
+        await VerifyStatus(https, deviceCredential, report.Replace("\"completedAt\":1", "\"completedAt\":2"), HttpStatusCode.Conflict);
+
+        string path = Path.Combine(context.UploadDirectory, "Reports", "transfer-harness-report.json");
+        if (await File.ReadAllTextAsync(path) != report || Directory.GetFiles(Path.GetDirectoryName(path)!).Length != 1)
+            throw new InvalidOperationException("Developer report replay changed the stored bytes or created an extra file.");
     }
 
     private static async Task VerifyPairingCannotTransferAsync(HttpClient client)
