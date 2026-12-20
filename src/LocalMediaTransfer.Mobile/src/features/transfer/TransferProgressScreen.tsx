@@ -30,6 +30,7 @@ interface TransferProgressScreenProps {
   preparationMode?: PreparationMode;
   skipExactDuplicates?: boolean;
   includeAdditionalMediaComponents?: boolean;
+  developerCheckRevision?: number;
   onTerminalStateChange?: (finished: boolean) => void;
   onRetryFailedFiles?: (ids: string[]) => void;
 }
@@ -250,6 +251,13 @@ export function TransferProgressView({
               onShowAll={showAllResultsModal}
               onShowErrors={showErrorResultsModal}
             />
+            {completionSummary?.developerReportSent !== undefined && (
+              <Text accessibilityLiveRegion="polite" className="mt-3 text-[13px] text-on-surface-variant dark:text-on-surface-variant-dark">
+                {completionSummary.developerReportSent
+                  ? 'Developer report saved in Reports on Windows.'
+                  : 'Windows did not confirm the report. Check Developer Reports in Settings to resend it.'}
+              </Text>
+            )}
           </Animated.View>
         )}
 

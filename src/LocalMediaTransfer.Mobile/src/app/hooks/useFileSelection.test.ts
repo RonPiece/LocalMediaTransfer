@@ -70,6 +70,27 @@ it('discards the selection if the receiver changes', async () => {
   expect(hook.onHome).toHaveBeenCalledTimes(1);
 });
 
+it('starts the Developer Files check from Settings on the selected receiver', async () => {
+  const hook = setup();
+  hook.rerender({ screen: 'settings', canSend: true });
+  await act(async () => hook.result.current.open(true));
+  expect(hook.onSend).toHaveBeenCalledWith(files, 1);
+  expect(hook.onReview).not.toHaveBeenCalled();
+  expect(nativeCapabilities.clearDocuments).not.toHaveBeenCalled();
+});
+
+it('drops a Developer picker result when the Windows connection has changed', async () => {
+  jest.mocked(nativeCapabilities.pickDocuments).mockImplementationOnce(async () => {
+    Object.defineProperty(api, 'connectionRevision', { value: 2, configurable: true });
+    return { status: 'selected', items: files };
+  });
+  const hook = setup();
+  hook.rerender({ screen: 'settings', canSend: true });
+  await act(async () => hook.result.current.open(true));
+  expect(hook.onSend).not.toHaveBeenCalled();
+  expect(nativeCapabilities.clearDocuments).toHaveBeenCalledWith(['one', 'two']);
+});
+
 it('stays on Home on picker cancellation and reports an overflow without starting a review', async () => {
   jest.mocked(nativeCapabilities.pickDocuments)
     .mockResolvedValueOnce({ status: 'cancelled', items: [] })

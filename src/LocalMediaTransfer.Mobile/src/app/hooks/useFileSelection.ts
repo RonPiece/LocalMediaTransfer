@@ -24,7 +24,7 @@ export function useFileSelection({
   canSend: boolean;
   onReview: () => void;
   onHome: () => void;
-  onSend: (files: DocumentAsset[]) => void;
+  onSend: (files: DocumentAsset[], developerCheckRevision?: number) => void;
   onError: (title: string, message: string) => void;
 }) {
   const [review, setReview] = React.useState<Review | null>(null);
@@ -61,10 +61,11 @@ export function useFileSelection({
     onError('Receiver changed', 'Choose your files again for this receiver.');
   };
 
-  const open = async () => {
+  const open = async (developerCheck = false) => {
     const from = current.current.screen;
     const previous = from === 'file-review' ? selection.current : null;
-    if ((from !== 'home' && from !== 'file-review') || picking.current || !nativeCapabilities.filesAvailable) return;
+    if ((developerCheck ? from !== 'settings' : from !== 'home' && from !== 'file-review') ||
+      picking.current || !nativeCapabilities.filesAvailable) return;
     // Once a review exists, users can edit it even during a temporary outage.
     if (!previous && !current.current.canSend) return;
     const connectionRevision = api.connectionRevision;
@@ -89,10 +90,20 @@ export function useFileSelection({
         return;
       }
       if (!result.items.length) return;
+      if (developerCheck && (!current.current.canSend || result.items.some(file => documentSizeBlocker(file.size)))) {
+        release(result.items);
+        onError('Could not start Files check', 'Use a connected TEST receiver and choose non-empty files within the size limit.');
+        return;
+      }
       const next = { files: [...currentFiles, ...result.items], receiver, connectionRevision };
       selection.current = next;
       setReview(next);
-      if (!previous) onReview();
+      if (developerCheck) {
+        sending.current = true;
+        onSend(next.files, connectionRevision);
+      } else if (!previous) {
+        onReview();
+      }
     } catch {
       if (current.current.screen === from) onError('Could not open Files', 'Try opening the file picker again.');
     } finally {

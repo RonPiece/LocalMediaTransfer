@@ -25,6 +25,7 @@ export function useTransferController({
   preparationMode = 'prepare-first',
   skipExactDuplicates = true,
   includeAdditionalMediaComponents = false,
+  developerCheckRevision,
 }: {
   assets: TransferAsset[];
   onCancel: () => void;
@@ -32,6 +33,7 @@ export function useTransferController({
   preparationMode?: PreparationMode;
   skipExactDuplicates?: boolean;
   includeAdditionalMediaComponents?: boolean;
+  developerCheckRevision?: number;
 }) {
   const [currentProgress, setCurrentProgress] = React.useState<TransferProgress | null>(null);
   const [completionSummary, setCompletionSummary] = React.useState<UploadSummary | null>(null);
@@ -341,6 +343,7 @@ export function useTransferController({
           skipExactDuplicates,
           includeAdditionalMediaComponents,
           ...(retainDocumentHandles ? { retainDocumentHandles: true } : {}),
+          ...(developerCheckRevision === undefined ? {} : { developerCheckRevision }),
         },
       );
     };
@@ -371,6 +374,7 @@ export function useTransferController({
     skipExactDuplicates,
     includeAdditionalMediaComponents,
     retainDocumentHandles,
+    developerCheckRevision,
   ]);
 
   const cancelTransfer = React.useCallback(() => {

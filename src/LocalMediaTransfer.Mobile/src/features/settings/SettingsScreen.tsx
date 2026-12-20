@@ -7,17 +7,21 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { api } from '@/api/ApiClient';
 import { ConnectionSecurityState } from '@/app/types';
-import { Divider, ScreenHeader, SegmentedControl, SettingRow, StatusBadge } from '@/components/ui';
+import { Divider, ScreenHeader, SecondaryButton, SegmentedControl, SettingRow, StatusBadge } from '@/components/ui';
 import { expectedServerEnvironment } from '@/services/NativeCapabilities';
 import {
   DiagnosticReportSummary,
+  DEVELOPER_REPORT_LIMIT,
+  developerReportsAvailable,
   exportAllDiagnosticReports,
   exportDiagnosticReport,
+  exportSelectedDiagnosticReports,
   listDiagnosticReports,
 } from '@/services/diagnostics/DiagnosticStore';
 import { PreparationMode } from '@/services/upload/types';
 import { useAppearancePreference, useThemePalette } from '@/theme';
 import { MOBILE_APP_VERSION } from '@/version';
+import { sendDeveloperReportsToWindows } from '@/services/diagnostics/DeveloperReportDelivery';
 
 const diagnosticStatus = {
   running: { label: 'No final result', tone: 'neutral' },
@@ -69,6 +73,8 @@ export default function SettingsScreen({
   onPreparationModeChange,
   onSkipExactDuplicatesChange,
   onIncludeAdditionalMediaComponentsChange,
+  onRunDeveloperFilesCheck,
+  isPickingDeveloperFiles = false,
 }: {
   isConnected: boolean;
   connectionSecurity: ConnectionSecurityState;
@@ -84,17 +90,31 @@ export default function SettingsScreen({
   onPreparationModeChange: (mode: PreparationMode) => void;
   onSkipExactDuplicatesChange: (enabled: boolean) => void;
   onIncludeAdditionalMediaComponentsChange: (enabled: boolean) => void;
+  onRunDeveloperFilesCheck?: () => void;
+  isPickingDeveloperFiles?: boolean;
 }) {
   const palette = useThemePalette();
   const { preference, setPreference } = useAppearancePreference();
   const { diagnostics, openProjectLink, serverVersion } = useUiPreview();
+  const showDeveloperReports = !diagnostics && developerReportsAvailable();
+  const canSendDeveloperReports = isConnected && connectionSecurity.mode === 'https' &&
+    connectionSecurity.certificateVerified;
   const [reports, setReports] = React.useState<DiagnosticReportSummary[]>([]);
   const [diagnosticState, setDiagnosticState] = React.useState<'loading' | 'loaded' | 'failed'>('loading');
+  const [selectedReports, setSelectedReports] = React.useState<ReadonlySet<string>>(new Set());
+  const exportInProgress = React.useRef(false);
+  const [isExporting, setIsExporting] = React.useState(false);
+  const [deliveryMessage, setDeliveryMessage] = React.useState('');
+  const sendableReports = reports.filter(report => report.environment === 'test' &&
+    report.schemaVersion === 6 && report.completionStatus !== 'running' && report.completedAt !== undefined);
+  const selectedSendablePaths = sendableReports.filter(report => selectedReports.has(report.path)).map(report => report.path);
 
   const loadDiagnostics = React.useCallback(async () => {
     setDiagnosticState('loading');
     try {
-      setReports(await (diagnostics?.listReports ?? listDiagnosticReports)());
+      const loadedReports = await (diagnostics?.listReports ?? listDiagnosticReports)();
+      setReports(loadedReports);
+      setSelectedReports(current => new Set(loadedReports.filter(report => current.has(report.path)).map(report => report.path)));
       setDiagnosticState('loaded');
     } catch {
       setReports([]);
@@ -107,21 +127,44 @@ export default function SettingsScreen({
     return () => clearTimeout(timeout);
   }, [loadDiagnostics]);
 
-  const exportReport = React.useCallback(async (path: string) => {
+  async function shareDiagnostics(share: () => Promise<boolean>) {
+    if (exportInProgress.current) return;
+    exportInProgress.current = true;
+    setIsExporting(true);
     try {
-      if (!await (diagnostics?.exportReport ?? exportDiagnosticReport)(path)) Alert.alert('Diagnostics unavailable', 'That diagnostic report is no longer available.');
+      if (!await share()) Alert.alert('Diagnostics unavailable', 'Refresh the list and choose available reports.');
     } catch {
-      Alert.alert('Could not export diagnostics', 'The diagnostic report could not be opened.');
+      Alert.alert('Could not export diagnostics', 'The diagnostic export could not be opened.');
+    } finally {
+      exportInProgress.current = false;
+      setIsExporting(false);
     }
-  }, [diagnostics]);
+  }
 
-  const exportAll = React.useCallback(async () => {
+  function toggleReportSelection(path: string) {
+    setSelectedReports(current => {
+      const next = new Set(current);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }
+
+  async function sendReportsToWindows(paths: readonly string[]) {
+    if (exportInProgress.current || !canSendDeveloperReports || paths.length === 0) return;
+    exportInProgress.current = true;
+    setIsExporting(true);
+    setDeliveryMessage('Sending reports to Windows…');
     try {
-      if (!await (diagnostics?.exportAll ?? exportAllDiagnosticReports)()) Alert.alert('No diagnostics available', 'Complete or start a transfer before exporting diagnostics.');
-    } catch {
-      Alert.alert('Could not export diagnostics', 'The diagnostic reports could not be opened.');
+      const sent = await sendDeveloperReportsToWindows(paths);
+      setDeliveryMessage(sent === paths.length
+        ? `${sent} of ${paths.length} reports saved in Reports on Windows.`
+        : `${sent} of ${paths.length} reports confirmed by Windows. All reports are still on this iPhone.`);
+    } finally {
+      exportInProgress.current = false;
+      setIsExporting(false);
     }
-  }, [diagnostics]);
+  }
 
   const openGithub = React.useCallback(async () => {
     if (openProjectLink) {
@@ -225,18 +268,58 @@ export default function SettingsScreen({
             />
           </SettingsGroup>
 
-          <SectionTitle>Support & Diagnostics</SectionTitle>
+          <SectionTitle>{showDeveloperReports ? 'Developer Reports' : 'Support & Diagnostics'}</SectionTitle>
           <SettingsGroup>
-            <InfoRow icon="document-text-outline" title="Transfer Diagnostics" detail="Share an individual report or export all reports as JSON. Reports exclude file names, credentials and device location." />
+            <InfoRow icon="document-text-outline" title="Transfer Diagnostics" detail={showDeveloperReports
+              ? `${reports.length} saved · Up to ${DEVELOPER_REPORT_LIMIT} reports, 7 days and 5 MiB. Select reports to share as JSON.`
+              : 'Share an individual report or export all reports as JSON. Reports exclude file names, credentials and device location.'} />
+            {showDeveloperReports && (
+              <>
+                <Divider />
+                {onRunDeveloperFilesCheck && (
+                  <View className="px-4 py-3">
+                    <SecondaryButton title={isPickingDeveloperFiles ? 'Choosing files…' : 'Run Files check'} icon="play-outline" onPress={onRunDeveloperFilesCheck}
+                      disabled={!canSendDeveloperReports || isPickingDeveloperFiles || isExporting} />
+                    <Text className="text-[12px] leading-4 text-on-surface-variant dark:text-on-surface-variant-dark mt-2">
+                      Selected files transfer immediately. The app then sends the report to this Windows TEST receiver.
+                    </Text>
+                  </View>
+                )}
+                <Divider />
+                <View className="px-4 py-2 flex-row items-center">
+                  <TouchableOpacity accessibilityRole="button" disabled={diagnosticState === 'loading' || isExporting} onPress={() => void loadDiagnostics()} className="flex-1 min-h-[44px] justify-center">
+                    <Text className="text-primary dark:text-primary-dark font-semibold">Refresh reports</Text>
+                  </TouchableOpacity>
+                  <Text className="text-on-surface dark:text-on-surface-dark mr-2">{selectedReports.size} selected</Text>
+                  <DiagnosticExportButton label="Share selected reports" onPress={() => void shareDiagnostics(() => exportSelectedDiagnosticReports([...selectedReports]))} disabled={isExporting || diagnosticState !== 'loaded' || selectedReports.size === 0} />
+                </View>
+                <View className="px-4 pb-3 gap-2">
+                  <SecondaryButton title="Send selected to Windows" onPress={() => void sendReportsToWindows(selectedSendablePaths)}
+                    disabled={!canSendDeveloperReports || isExporting || selectedSendablePaths.length === 0} />
+                  <SecondaryButton title="Send all finished to Windows" onPress={() => void sendReportsToWindows(sendableReports.map(report => report.path))}
+                    disabled={!canSendDeveloperReports || isExporting || sendableReports.length === 0} />
+                  {(!canSendDeveloperReports || deliveryMessage) && (
+                    <Text accessibilityLiveRegion="polite" className="text-[12px] leading-4 text-on-surface-variant dark:text-on-surface-variant-dark">
+                      {canSendDeveloperReports ? deliveryMessage : 'Connect to your Windows TEST receiver to send reports.'}
+                    </Text>
+                  )}
+                </View>
+              </>
+            )}
             {reports.map((report, index) => (
               <React.Fragment key={report.path}>
                 <Divider />
                 <View testID={`diagnostic-report-row-${index}`} className="px-4 py-3 flex-row items-center">
-                  <Ionicons name="document-outline" size={20} color={palette.primary} />
+                  {showDeveloperReports ? (
+                    <TouchableOpacity accessibilityRole="checkbox" accessibilityLabel={`Select diagnostic transfer ${index + 1}`} accessibilityState={{ checked: selectedReports.has(report.path), disabled: isExporting }}
+                      disabled={isExporting} onPress={() => toggleReportSelection(report.path)} className="w-11 h-11 items-center justify-center">
+                      <Ionicons name={selectedReports.has(report.path) ? 'checkbox-outline' : 'square-outline'} size={22} color={palette.primary} />
+                    </TouchableOpacity>
+                  ) : <Ionicons name="document-outline" size={20} color={palette.primary} />}
                   <View className="flex-1 ml-3">
                     <Text className="text-[14px] font-semibold text-on-surface dark:text-on-surface-dark">{new Date(report.startedAt).toLocaleString()}</Text>
                     <Text className="text-[12px] text-on-surface-variant dark:text-on-surface-variant-dark">
-                      {report.selectedAssets.toLocaleString()} selected · {report.environment === 'test' ? 'TEST' : 'Production'}
+                      {report.selectedAssets.toLocaleString()} selected · {report.environment === 'test' ? 'TEST' : 'Production'}{report.developerScenario === 'ios-files' ? ' · Files check' : ''}
                     </Text>
                     <View className="self-start mt-1">
                       <StatusBadge label={diagnosticStatus[report.completionStatus].label} tone={diagnosticStatus[report.completionStatus].tone} />
@@ -247,7 +330,7 @@ export default function SettingsScreen({
                       </Text>
                     )}
                   </View>
-                  <DiagnosticExportButton label={`Export diagnostic transfer ${index + 1}`} onPress={() => void exportReport(report.path)} />
+                  <DiagnosticExportButton label={`Export diagnostic transfer ${index + 1}`} onPress={() => void shareDiagnostics(() => (diagnostics?.exportReport ?? exportDiagnosticReport)(report.path))} disabled={isExporting || diagnosticState !== 'loaded'} />
                 </View>
               </React.Fragment>
             ))}
@@ -258,7 +341,7 @@ export default function SettingsScreen({
             <View testID="diagnostic-export-all-row" className="px-4 py-3 flex-row items-center">
               <Ionicons name="documents-outline" size={21} color={palette.primary} />
               <Text className="text-on-surface dark:text-on-surface-dark font-semibold ml-3 flex-1 mr-2">Export all available reports</Text>
-              <DiagnosticExportButton label="Export all transfer diagnostics" onPress={() => void exportAll()} disabled={diagnosticState !== 'loaded' || reports.length === 0} />
+              <DiagnosticExportButton label="Export all transfer diagnostics" onPress={() => void shareDiagnostics(diagnostics?.exportAll ?? exportAllDiagnosticReports)} disabled={isExporting || diagnosticState !== 'loaded' || reports.length === 0} />
             </View>
           </SettingsGroup>
 

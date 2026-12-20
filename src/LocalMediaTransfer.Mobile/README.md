@@ -46,6 +46,22 @@ Drive, or another document provider, then review the receiver and file list
 before sending. You can add more files on review and retry eligible failures
 from the results screen. Files requires a verified HTTPS receiver. The app
 opens one provider file at a time and confirms duplicates with the receiver.
+
+### Developer Files check and reports
+
+On the installed iOS TEST development client, connect to the Windows TEST app
+over verified HTTPS. In **Settings → Developer Reports**, tap **Run Files
+check** and choose disposable files. The app starts the normal Files transfer
+and sends the finished JSON report to the same receiver. Windows stores reports
+in the **Reports** subfolder of its TEST upload directory. The transfer result
+shows whether Windows confirmed the report.
+
+The scrolling history retains up to 25 reports, subject to seven days and a
+5 MiB total on the iPhone. Select one or more finished TEST reports and tap
+**Send selected to Windows**, or use **Send all finished to Windows** to retry
+the available reports. The share controls export a JSON file independently of
+Windows. The Files check uses real transfers and is separate from the simulated
+scenarios under **UI Preview**.
 A provider file that makes no preparation progress for 60 seconds fails with a
 message to select it again. Retry checks the staged content against the first
 prepared version. A changed or unverified file must be selected again.

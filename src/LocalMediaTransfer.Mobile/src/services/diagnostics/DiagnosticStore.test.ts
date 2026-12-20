@@ -1,10 +1,12 @@
-import { Share } from 'react-native';
+import { Platform, Share } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 
+import { configuredMobileEnvironment } from '@/config/runtimeEnvironment';
 import {
   exportAllDiagnosticReports,
   exportDiagnosticReport,
   exportLatestDiagnosticReport,
+  exportSelectedDiagnosticReports,
   DiagnosticPreflightSummary,
   DiagnosticUploadTiming,
   DiagnosticWindowPreflight,
@@ -14,9 +16,15 @@ import {
   TransferDiagnostics,
 } from './DiagnosticStore';
 import type { PreparedUploadFile } from '../upload/types';
+import { nativeCapabilities } from '../NativeCapabilities';
 
 jest.mock('../NativeCapabilities', () => ({
-  nativeCapabilities: { available: false },
+  nativeCapabilities: { available: false, getInstalledEnvironment: jest.fn() },
+}));
+
+jest.mock('@/config/runtimeEnvironment', () => ({
+  ...jest.requireActual('@/config/runtimeEnvironment'),
+  configuredMobileEnvironment: jest.fn().mockReturnValue('production'),
 }));
 
 jest.mock('expo-file-system/legacy', () => {
@@ -591,6 +599,45 @@ describe('DiagnosticStore', () => {
     }));
     expect(files.has('file:///cache/local-media-transfer-diagnostics.json')).toBe(false);
     share.mockRestore();
+  });
+
+  it('keeps more than five reports in installed iOS Development and exports only selected reports', async () => {
+    const platform = jest.replaceProperty(Platform, 'OS', 'ios');
+    const availability = jest.replaceProperty(nativeCapabilities, 'available', true);
+    jest.mocked(configuredMobileEnvironment).mockReturnValue('test');
+    jest.mocked(nativeCapabilities.getInstalledEnvironment).mockReturnValue('test');
+    const exports: unknown[] = [];
+    const share = jest.spyOn(Share, 'share').mockImplementation(async content => {
+      if (content.url) exports.push(JSON.parse(await FileSystem.readAsStringAsync(content.url)));
+      return { action: Share.sharedAction };
+    });
+    try {
+      for (let index = 1; index <= 26; index += 1) {
+        const next = report(`developer-${index}`);
+        next.startedAt = index;
+        next.environment = 'test';
+        await persistDiagnosticReport(next);
+      }
+      const reports = await listDiagnosticReports();
+      expect(reports).toHaveLength(25);
+      expect(reports.at(-1)?.startedAt).toBe(2);
+      const paths = [reports[1].path, reports[4].path];
+      await expect(exportSelectedDiagnosticReports([...paths, 'file:///missing.json'])).resolves.toBe(false);
+      await expect(exportSelectedDiagnosticReports(paths)).resolves.toBe(true);
+      expect(exports).toEqual([{ schemaVersion: 1, exportedAt: expect.any(Number), reports: [
+        expect.objectContaining({ startedAt: 25 }),
+        expect.objectContaining({ startedAt: 22 }),
+      ] }]);
+      jest.mocked(nativeCapabilities.getInstalledEnvironment).mockReturnValue('production');
+      await expect(exportSelectedDiagnosticReports(paths)).resolves.toBe(false);
+      expect(share).toHaveBeenCalledTimes(1);
+    } finally {
+      platform.restore();
+      availability.restore();
+      jest.mocked(configuredMobileEnvironment).mockReturnValue('production');
+      jest.mocked(nativeCapabilities.getInstalledEnvironment).mockReset();
+      share.mockRestore();
+    }
   });
 
   it('records streaming overlap, bounded concurrency, and aggregate transfer metrics', async () => {

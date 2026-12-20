@@ -149,4 +149,5 @@ private:
         m_browserSessions;
     std::string m_settingsJson = R"({"autoDelete": false, "darkMode": true})";
     std::mutex m_settingsMutex;
+    std::mutex m_developerReportsMutex;
 };

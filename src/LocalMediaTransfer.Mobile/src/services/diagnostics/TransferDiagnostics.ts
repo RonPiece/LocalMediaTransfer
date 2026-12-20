@@ -38,11 +38,13 @@ export class TransferDiagnostics {
     requestedPreparationMode: PreparationMode = preparationMode,
     automaticPreparationReason?: 'large-native-selection',
     includeAdditionalMediaComponents = false,
+    developerScenario?: TransferDiagnosticReport['developerScenario'],
   ) {
     const now = Date.now();
     this.report = {
       schemaVersion: 6,
       sessionRef,
+      ...(developerScenario && { developerScenario }),
       appVersion: MOBILE_APP_VERSION,
       environment: mobileClientEnvironment(nativeCapabilities.available),
       transport: nativeCapabilities.available ? 'native-raw' : 'expo-base64',

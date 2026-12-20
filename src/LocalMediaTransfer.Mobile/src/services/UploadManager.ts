@@ -11,6 +11,7 @@ import { TransferHistoryFile } from '@/api/types';
 import type { TransferAsset } from './upload/TransferAsset';
 import { nativeCapabilities } from './NativeCapabilities';
 import { TransferDiagnostics } from './diagnostics/DiagnosticStore';
+import { sendDeveloperCheckReport } from './diagnostics/DeveloperReportDelivery';
 import { BoundedAsyncQueue } from './upload/BoundedAsyncQueue';
 import {
   OutgoingHashRegistry,
@@ -152,7 +153,15 @@ export class UploadManager {
       preparationPolicy.requestedMode,
       undefined,
       options.includeAdditionalMediaComponents === true,
+      options.developerCheckRevision === undefined ? undefined : 'ios-files',
     );
+    const finishDiagnostics = async (status: UploadSummary['completionStatus']) => {
+      await diagnostics.finish(status);
+      if (options.developerCheckRevision === undefined) return {};
+      const developerReportSent = diagnostics.reportAvailable &&
+        await sendDeveloperCheckReport(sessionRef, options.developerCheckRevision);
+      return { developerReportSent };
+    };
     const metricsReporter = new ClientMetricsReporter(
       sessionId,
       (id, bytesPerSecond) => api.reportClientSpeed(id, bytesPerSecond),
@@ -1121,9 +1130,10 @@ export class UploadManager {
       const uploadDurationMs = Date.now() - startTime;
 
       diagnostics.updateTransfer(diagnosticTransferValues(reportedFailedFiles));
-      await diagnostics.finish(completionStatus);
+      const delivery = await finishDiagnostics(completionStatus);
 
       const summary: UploadSummary = {
+        ...delivery,
         sessionId,
         selectedAssets: assets.length,
         expandedFiles,
@@ -1180,7 +1190,7 @@ export class UploadManager {
         ? new TransferFailure('network', 'unauthorized', true)
         : transferFailure(error, 'upload', 'unexpected');
       diagnostics.updateTransfer(diagnosticTransferValues(outcomes.failedFiles));
-      await diagnostics.finish(this.isCancelled && !failure.fatal ? 'cancelled' : 'fatal');
+      const delivery = await finishDiagnostics(this.isCancelled && !failure.fatal ? 'cancelled' : 'fatal');
       if (this.isCancelled && !failure.fatal) {
         await recordTransferHistory('cancelled', outcomes.failedFiles, Date.now() - startTime);
       }
@@ -1190,6 +1200,7 @@ export class UploadManager {
       });
       if (!this.isCancelled || failure.fatal) {
         const summary: UploadSummary = {
+          ...delivery,
           sessionId,
           selectedAssets: assets.length,
           expandedFiles: readyFiles + outcomes.preparationFailedFiles,

@@ -108,6 +108,7 @@ export type DiagnosticMaterializationSummary = {
 };
 
 export type TransferDiagnosticReport = {
+  developerScenario?: 'ios-files';
   schemaVersion: 6;
   sessionRef: string;
   appVersion: string;
@@ -171,6 +172,7 @@ export type TransferDiagnosticReport = {
 };
 
 export type DiagnosticReportSummary = {
+  developerScenario?: TransferDiagnosticReport['developerScenario'];
   path: string;
   schemaVersion: number;
   startedAt: number;

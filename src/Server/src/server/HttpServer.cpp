@@ -31,6 +31,7 @@
 #include <regex>
 #include <cctype>
 #include <iomanip>
+#include <iterator>
 #include <memory>
 #include <vector>
 #include <cmath>
@@ -363,6 +364,63 @@ void HttpServer::setupCORS(CrowApp& app) {
 }
 
 void HttpServer::setupRoutes(CrowApp& app) {
+    if (&app == &m_httpsApp && m_runtimeEnvironment == "test") {
+        CROW_ROUTE(app, "/developer_report")
+        .methods("POST"_method)
+        ([this](const crow::request& req) {
+            const auto& credential = req.get_header_value("X-Upload-Token");
+            if (!m_pairingStore || !m_pairingStore->validateCredential(credential)) {
+                return crow::response(401);
+            }
+            if (req.body.size() > 5 * 1024 * 1024) return crow::response(413);
+            const auto report = json::parse(req.body, nullptr, false);
+            if (!report.is_object() || report.value("environment", json{}) != "test" ||
+                report.value("schemaVersion", json{}) != 6 ||
+                !report.value("completedAt", json{}).is_number()) {
+                return crow::response(400);
+            }
+            const auto reference = report.value("sessionRef", json{});
+            const auto status = report.value("completionStatus", json{});
+            static const std::regex validReference("[a-zA-Z0-9-]{1,64}");
+            if (!reference.is_string() ||
+                !std::regex_match(reference.get_ref<const std::string&>(), validReference) ||
+                (status != "completed" && status != "mixed" &&
+                 status != "cancelled" && status != "fatal")) {
+                return crow::response(400);
+            }
+            const auto fileName = "transfer-" + reference.get_ref<const std::string&>() + ".json";
+            std::lock_guard<std::mutex> lock(m_developerReportsMutex);
+            try {
+                const auto directory = fs::u8path(m_config.uploadDir) / "Reports";
+                fs::create_directory(directory);
+                if (!fs::is_directory(fs::symlink_status(directory))) return crow::response(500);
+                const auto destination = directory / fileName;
+                const auto destinationStatus = fs::symlink_status(destination);
+                if (fs::is_regular_file(destinationStatus)) {
+                    if (fs::file_size(destination) != req.body.size()) return crow::response(409);
+                    std::ifstream original(destination, std::ios::binary);
+                    if (!original) return crow::response(500);
+                    if (!std::equal(std::istreambuf_iterator<char>(original), {},
+                        req.body.begin(), req.body.end())) return crow::response(409);
+                    return crow::response(200, json{{"saved", true}}.dump());
+                }
+                if (fs::exists(destinationStatus)) return crow::response(500);
+                const auto staging = directory / (fileName + ".tmp");
+                fs::remove(staging);
+                std::ofstream output;
+                output.exceptions(std::ios::badbit | std::ios::failbit);
+                output.open(staging, std::ios::binary | std::ios::trunc);
+                output.write(req.body.data(), static_cast<std::streamsize>(req.body.size()));
+                output.close();
+                fs::rename(staging, destination);
+                return crow::response(201, json{{"saved", true}}.dump());
+            } catch (const std::exception&) {
+                spdlog::warn("Could not persist developer diagnostics");
+                return crow::response(500);
+            }
+        });
+    }
+
 
     auto pairingResponse = [this](PairingStore::Status status) {
         if (status == PairingStore::Status::Approved) {

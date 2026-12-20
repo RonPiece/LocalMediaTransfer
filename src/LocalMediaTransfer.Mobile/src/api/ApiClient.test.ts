@@ -1,4 +1,5 @@
 import { ApiClient } from './ApiClient';
+import { nativeCapabilities } from '@/services/NativeCapabilities';
 
 describe('ApiClient dashboard contracts', () => {
   afterEach(() => jest.restoreAllMocks());
@@ -17,6 +18,30 @@ describe('ApiClient dashboard contracts', () => {
 
     client.setConfig('https://replacement.example:8443', 'second-credential');
     expect(client.connectionRevision).toBeGreaterThan(newCredentialRevision);
+  });
+
+  it('sends diagnostics only to the captured TEST HTTPS receiver', async () => {
+    const address = 'https://receiver.example:8443';
+    const secure = new ApiClient(address, 'test-credential', 'test');
+    const production = new ApiClient(address, 'test-credential', 'production');
+    const plain = new ApiClient('http://receiver.example:8080', 'test-credential', 'test');
+    const nativeRequest = jest.spyOn(nativeCapabilities, 'request')
+      .mockResolvedValue({ status: 201, headers: {}, body: '{"saved":true}', certificateVerified: true });
+    const pinnedHttps = jest.replaceProperty(nativeCapabilities.capabilities, 'pinnedHttps', true);
+    try {
+      await expect(production.sendDeveloperReport('{}', production.connectionRevision)).resolves.toBe(false);
+      await expect(plain.sendDeveloperReport('{}', plain.connectionRevision)).resolves.toBe(false);
+      const revision = secure.connectionRevision;
+      await expect(secure.sendDeveloperReport('{}', revision)).resolves.toBe(true);
+      secure.setConfig('https://replacement.example:8443', 'other-credential');
+      await expect(secure.sendDeveloperReport('{}', revision)).resolves.toBe(false);
+      expect(nativeRequest).toHaveBeenCalledTimes(1);
+      expect(nativeRequest).toHaveBeenCalledWith(expect.objectContaining({
+        url: address + '/developer_report', method: 'POST', body: '{}',
+      }), expect.anything());
+    } finally {
+      pinnedHttps.restore();
+    }
   });
 
   it('clears only this phone’s results without a network request', async () => {

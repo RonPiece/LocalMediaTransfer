@@ -39,6 +39,8 @@ export type NavigationProps = {
     onSend: () => void;
   };
   onTransfer: (assets: TransferAsset[]) => void;
+  developerCheckRevision?: number;
+  onRunDeveloperFilesCheck?: () => void;
   onCancelPicker: () => void;
   onCancelTransfer: () => void;
   onCompleteTransfer: () => void;
@@ -256,11 +258,14 @@ export default function AppNavigator({ navigation, connection, preferences, disc
                   onPreparationModeChange={preferences.onPreparationModeChange}
                   onSkipExactDuplicatesChange={preferences.onSkipExactDuplicatesChange}
                   onIncludeAdditionalMediaComponentsChange={preferences.onIncludeAdditionalMediaComponentsChange}
+                  onRunDeveloperFilesCheck={navigation.onRunDeveloperFilesCheck}
+                  isPickingDeveloperFiles={navigation.files?.isPicking}
                 />
               )}
               {navigation.appState === 'transfer' && (
                 <TransferProgressScreen assets={navigation.selectedAssets} preparationMode={preferences.preparationMode} skipExactDuplicates={preferences.skipExactDuplicates} includeAdditionalMediaComponents={preferences.includeAdditionalMediaComponents} onCancel={navigation.onCancelTransfer} onComplete={navigation.onCompleteTransfer} onTerminalStateChange={handleTerminalStateChange}
                   onRetryFailedFiles={navigation.files?.onRetryFailed}
+                  developerCheckRevision={navigation.developerCheckRevision}
                 />
               )}
             </Animated.View>
