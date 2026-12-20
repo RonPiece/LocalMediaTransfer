@@ -17,7 +17,7 @@ preview workspace, catalog, fixtures, and sample assets at build time.
 2. Open **Settings → UI Preview**. This is the only preview entry, and is
    available before pairing with a Windows receiver.
 3. Choose Home, Connect, Media Picker, Transfers, History, or Settings, then a
-   named state. iOS has 47 scenarios and Android has 43, including direct access to
+   named state. iOS has 48 scenarios and Android has 44, including direct access to
    the album, QR layout, connection-security, file-results, history-details,
    and problem-files dialogs.
 4. Drag the **Preview controls** handle away from content and tap it to change
@@ -58,6 +58,10 @@ appearance, relevant text-size setting, and the desired change. The captured
 screen is the same presentation used by the normal app.
 
 ## Isolation and limits
+
+**Settings → Diagnostic reports** previews synthetic completed and mixed results.
+Its share controls simulate the action in preview. Exit preview to share a
+saved JSON report from the normal TEST app.
 
 Entering preview unmounts the live app controllers. Preview uses in-memory
 callbacks and synthetic, embedded media illustrations; it does not pair,

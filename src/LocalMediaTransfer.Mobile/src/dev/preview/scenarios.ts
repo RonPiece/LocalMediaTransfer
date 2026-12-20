@@ -75,6 +75,7 @@ export const previewScenarios: PreviewScenario[] = [
   ...group('settings', [
     ['connected', 'Connected settings', 'Interactive preferences held only in preview memory'],
     ['offline', 'Disconnected settings', 'Security and receiver states while offline'],
+    ['diagnostics', 'Diagnostic reports', 'Sample transfer results and share controls'],
   ]),
 ];
 

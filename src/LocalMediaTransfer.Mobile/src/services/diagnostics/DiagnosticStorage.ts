@@ -241,6 +241,12 @@ export async function listDiagnosticReports(): Promise<DiagnosticReportSummary[]
       ) {
         continue;
       }
+      const { uploadedFiles, skippedFiles, failedFiles } = parsed;
+      const isCount = (count: unknown): count is number =>
+        typeof count === 'number' && Number.isSafeInteger(count) && count >= 0;
+      const outcomes = isCount(uploadedFiles) && isCount(skippedFiles) && isCount(failedFiles)
+        ? { uploaded: uploadedFiles, skipped: skippedFiles, failed: failedFiles }
+        : undefined;
       reports.push({
         path,
         schemaVersion: typeof parsed.schemaVersion === 'number' ? parsed.schemaVersion : 0,
@@ -254,6 +260,7 @@ export async function listDiagnosticReports(): Promise<DiagnosticReportSummary[]
           : parsed.selectedFiles,
         selectedFiles: parsed.selectedFiles,
         environment: parsed.environment,
+        ...(outcomes && { outcomes }),
         modifiedAt,
       });
     } catch {

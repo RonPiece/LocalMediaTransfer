@@ -179,5 +179,10 @@ export type DiagnosticReportSummary = {
   selectedAssets: number;
   selectedFiles: number;
   environment: TransferDiagnosticReport['environment'];
+  outcomes?: {
+    uploaded: number;
+    skipped: number;
+    failed: number;
+  };
 };
 

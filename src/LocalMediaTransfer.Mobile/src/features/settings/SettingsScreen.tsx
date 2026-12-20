@@ -19,6 +19,17 @@ import { PreparationMode } from '@/services/upload/types';
 import { useAppearancePreference, useThemePalette } from '@/theme';
 import { MOBILE_APP_VERSION } from '@/version';
 
+const diagnosticStatus = {
+  running: { label: 'No final result', tone: 'neutral' },
+  completed: { label: 'Completed', tone: 'success' },
+  mixed: { label: 'Completed with issues', tone: 'warning' },
+  cancelled: { label: 'Canceled', tone: 'neutral' },
+  fatal: { label: 'Failed', tone: 'error' },
+} as const satisfies Record<DiagnosticReportSummary['completionStatus'], {
+  label: string;
+  tone: React.ComponentProps<typeof StatusBadge>['tone'];
+}>;
+
 function SettingsGroup({ children }: { children: React.ReactNode }) {
   return <View className="rounded-[18px] bg-surface dark:bg-surface-dark border border-border dark:border-border-dark overflow-hidden">{children}</View>;
 }
@@ -216,7 +227,7 @@ export default function SettingsScreen({
 
           <SectionTitle>Support & Diagnostics</SectionTitle>
           <SettingsGroup>
-            <InfoRow icon="document-text-outline" title="Transfer Diagnostics" detail="Privacy-redacted reports exclude filenames, credentials, Photos identifiers, locations, and fingerprints." />
+            <InfoRow icon="document-text-outline" title="Transfer Diagnostics" detail="Share an individual report or export all reports as JSON. Reports exclude file names, credentials and device location." />
             {reports.map((report, index) => (
               <React.Fragment key={report.path}>
                 <Divider />
@@ -224,7 +235,17 @@ export default function SettingsScreen({
                   <Ionicons name="document-outline" size={20} color={palette.primary} />
                   <View className="flex-1 ml-3">
                     <Text className="text-[14px] font-semibold text-on-surface dark:text-on-surface-dark">{new Date(report.startedAt).toLocaleString()}</Text>
-                    <Text className="text-[12px] text-on-surface-variant dark:text-on-surface-variant-dark">{report.selectedAssets.toLocaleString()} assets · {report.completionStatus}</Text>
+                    <Text className="text-[12px] text-on-surface-variant dark:text-on-surface-variant-dark">
+                      {report.selectedAssets.toLocaleString()} selected · {report.environment === 'test' ? 'TEST' : 'Production'}
+                    </Text>
+                    <View className="self-start mt-1">
+                      <StatusBadge label={diagnosticStatus[report.completionStatus].label} tone={diagnosticStatus[report.completionStatus].tone} />
+                    </View>
+                    {report.outcomes && (
+                      <Text className="text-[12px] text-on-surface-variant dark:text-on-surface-variant-dark mt-1">
+                        {report.outcomes.uploaded.toLocaleString()} uploaded · {report.outcomes.skipped.toLocaleString()} skipped · {report.outcomes.failed.toLocaleString()} failed
+                      </Text>
+                    )}
                   </View>
                   <DiagnosticExportButton label={`Export diagnostic transfer ${index + 1}`} onPress={() => void exportReport(report.path)} />
                 </View>

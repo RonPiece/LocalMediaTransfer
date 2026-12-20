@@ -59,12 +59,15 @@ const settingsProps = {
 
 it('opens diagnostic exports only from the dedicated share icons', async () => {
  jest.clearAllMocks();
- jest.mocked(listDiagnosticReports).mockResolvedValueOnce([{ path: 'file://fixture-report', schemaVersion: 1, startedAt: 1, completionStatus: 'mixed', selectedAssets: 3, selectedFiles: 3, environment: 'test' }]);
+ jest.mocked(listDiagnosticReports).mockResolvedValueOnce([{ path: 'file://fixture-report', schemaVersion: 1, startedAt: 1, completionStatus: 'mixed', selectedAssets: 3, selectedFiles: 3, environment: 'test',
+   outcomes: { uploaded: 1, skipped: 1, failed: 1 } }]);
  jest.mocked(exportDiagnosticReport).mockResolvedValue(true);
  jest.mocked(exportAllDiagnosticReports).mockResolvedValue(true);
  const screen = render(<SettingsScreen {...settingsProps} />);
  const share = await screen.findByRole('button', { name: 'Export diagnostic transfer 1' });
- fireEvent.press(screen.getByText('3 assets · mixed'));
+ expect(screen.getByText('3 selected · TEST')).toBeTruthy();
+ expect(screen.getByText('Completed with issues')).toBeTruthy();
+ fireEvent.press(screen.getByText('1 uploaded · 1 skipped · 1 failed'));
  fireEvent.press(screen.getByTestId('diagnostic-report-row-0'));
  fireEvent.press(screen.getByText('Export all available reports'));
  fireEvent.press(screen.getByTestId('diagnostic-export-all-row'));
