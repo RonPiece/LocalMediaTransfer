@@ -64,6 +64,7 @@ namespace LocalMediaTransfer.GUI.Services
         public event Action<PairingRequestData>? PairingRequested;
         public event Action<NativePairingRequestData>? NativePairingRequested;
         public event Action<NativeTransferRequestData>? NativeTransferRequested;
+        public event Action<NativeTransferResultData>? NativeTransferResultReceived;
         public event Action<IReadOnlyList<TrustedDeviceData>>? TrustedDevicesReceived;
         public event Action<long>? BrowserLinkConsumed;
         public event Action<bool>? ConnectionChanged;
@@ -225,6 +226,9 @@ namespace LocalMediaTransfer.GUI.Services
                     break;
                 case PipeMessageKind.NativeTransferRequest:
                     NativeTransferRequested?.Invoke((NativeTransferRequestData)message.Payload!);
+                    break;
+                case PipeMessageKind.NativeTransferResult:
+                    NativeTransferResultReceived?.Invoke((NativeTransferResultData)message.Payload!);
                     break;
                 case PipeMessageKind.TrustedDevices:
                     TrustedDevicesReceived?.Invoke((IReadOnlyList<TrustedDeviceData>)message.Payload!);

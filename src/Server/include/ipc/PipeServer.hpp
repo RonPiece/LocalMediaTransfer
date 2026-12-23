@@ -51,6 +51,7 @@ public:
     void sendPairingRequest(const std::string& requestJson);
     void sendNativePairingRequest(const std::string& requestJson);
     void sendNativeTransferRequest(const std::string& requestJson);
+    void sendNativeTransferResult(const std::string& resultJson);
     void sendTrustedDevices(const std::string& devicesJson);
     void sendBrowserLinkConsumed();
     void sendControlResponse(const std::string& type, const std::string& dataJson);

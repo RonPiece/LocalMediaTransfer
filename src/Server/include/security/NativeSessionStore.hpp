@@ -58,7 +58,9 @@ public:
         const std::string& name, unsigned long long sizeBytes,
         bool skipExactDuplicates);
     void markFileTerminal(const std::string& transferId,
-        const std::string& fileId);
+        const std::string& fileId, bool skipped);
+    void publishTransferResult(const std::string& transferId,
+        const std::string& outcome);
     bool revokeDevice(const std::string& deviceId);
     void revokeAll();
 
@@ -97,6 +99,7 @@ private:
         std::string name;
         unsigned long long sizeBytes = 0;
         bool terminal = false;
+        bool skipped = false;
     };
 
     struct TransferRequest {
@@ -112,6 +115,7 @@ private:
         std::chrono::steady_clock::time_point lastActivity;
         std::chrono::steady_clock::time_point expiresAt;
         TransferState state = TransferState::Pending;
+        bool resultPublished = false;
     };
 
     static Result error(int status, const std::string& code,

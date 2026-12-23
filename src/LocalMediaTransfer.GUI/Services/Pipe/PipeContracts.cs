@@ -44,8 +44,13 @@ namespace LocalMediaTransfer.GUI.Services
         public string IpAddress { get; set; } = "";
         public int FileCount { get; set; }
         public long TotalBytes { get; set; }
-        public IReadOnlyList<string> SampleNames { get; set; } = Array.Empty<string>();
+        public IReadOnlyList<string> FileNames { get; set; } = Array.Empty<string>();
     }
+
+    public sealed record ReceivedTransferFile(string Name, string State, long SizeBytes);
+
+    public sealed record NativeTransferResultData(
+        string TransferId, string DeviceName, string Outcome, IReadOnlyList<ReceivedTransferFile> Files);
 
     public sealed class TrustedDeviceData
     {

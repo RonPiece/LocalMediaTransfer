@@ -95,13 +95,14 @@ internal static class NativeTransferAuthorization
     }
 
     internal static async Task BestEffortCancelAsync(HttpClient client,
-        TransferApproval approval, CancellationToken cancellationToken)
+        TransferApproval approval, string outcome, CancellationToken cancellationToken)
     {
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Post,
                 $"/native/v1/transfers/{approval.TransferId}/cancel");
             request.Headers.Add("X-Upload-Token", approval.Token);
+            request.Headers.Add("X-Transfer-Outcome", outcome);
             using HttpResponseMessage _ = await client.SendAsync(request, cancellationToken);
         }
         catch (Exception exception) when (exception is HttpRequestException or

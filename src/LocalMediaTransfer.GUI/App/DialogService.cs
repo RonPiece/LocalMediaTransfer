@@ -1,5 +1,7 @@
 using System;
 using System.Threading.Tasks;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -7,6 +9,16 @@ namespace LocalMediaTransfer.GUI.AppServices
 {
     public static class DialogService
     {
+        private static readonly ConditionalWeakTable<XamlRoot, SemaphoreSlim> DialogGates = new();
+
+        public static async Task<ContentDialogResult> ShowAsync(ContentDialog dialog)
+        {
+            var gate = DialogGates.GetValue(dialog.XamlRoot, _ => new SemaphoreSlim(1));
+            await gate.WaitAsync();
+            try { return await dialog.ShowAsync(); }
+            finally { gate.Release(); }
+        }
+
         public static async Task<bool> ConfirmAsync(
             XamlRoot xamlRoot,
             string title,
@@ -25,7 +37,7 @@ namespace LocalMediaTransfer.GUI.AppServices
                 DefaultButton = defaultButton
             };
 
-            return await dialog.ShowAsync() == ContentDialogResult.Primary;
+            return await ShowAsync(dialog) == ContentDialogResult.Primary;
         }
 
         public static async Task ShowMessageAsync(
@@ -43,7 +55,7 @@ namespace LocalMediaTransfer.GUI.AppServices
                 DefaultButton = ContentDialogButton.Close
             };
 
-            await dialog.ShowAsync();
+            await ShowAsync(dialog);
         }
     }
 }

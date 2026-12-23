@@ -12,6 +12,7 @@ namespace LocalMediaTransfer.GUI.Services
         PairingRequest,
         NativePairingRequest,
         NativeTransferRequest,
+        NativeTransferResult,
         TrustedDevices,
         BrowserLinkConsumed,
         CommandResult
@@ -118,6 +119,8 @@ namespace LocalMediaTransfer.GUI.Services
                     "native_transfer_request" => PipeParseResult.Parsed(new PipeMessage(
                         PipeMessageKind.NativeTransferRequest,
                         ParseNativeTransferRequest(data))),
+                    "native_transfer_result" => PipeParseResult.Parsed(new PipeMessage(
+                        PipeMessageKind.NativeTransferResult, ParseNativeTransferResult(data))),
                     "trusted_devices" => PipeParseResult.Parsed(new PipeMessage(
                         PipeMessageKind.TrustedDevices,
                         ParseTrustedDevices(data))),
@@ -228,11 +231,17 @@ namespace LocalMediaTransfer.GUI.Services
         private static NativeTransferRequestData ParseNativeTransferRequest(JsonElement data)
         {
             var names = new List<string>();
-            foreach (JsonElement name in data.GetProperty("sampleNames").EnumerateArray())
+            int count = PipeValueValidator.NonNegativeInt(
+                data.GetProperty("fileCount").GetInt32(), 1000, "fileCount");
+            bool fullList = data.TryGetProperty("fileNames", out var filenames);
+            if (!fullList) filenames = data.GetProperty("sampleNames");
+            foreach (JsonElement name in filenames.EnumerateArray())
             {
-                if (names.Count >= 5) throw new JsonException("Too many transfer sample names.");
+                if (names.Count >= count || (!fullList && names.Count >= 5))
+                    throw new JsonException("Too many transfer file names.");
                 names.Add(PipeValueValidator.DisplayText(name.GetString() ?? "", 200));
             }
+            if (fullList && names.Count != count) throw new JsonException("Incomplete transfer file list.");
             return new NativeTransferRequestData
             {
                 RequestId = PipeValueValidator.Identifier(
@@ -243,12 +252,34 @@ namespace LocalMediaTransfer.GUI.Services
                     data.GetProperty("deviceName").GetString() ?? "Windows computer", 100),
                 IpAddress = PipeValueValidator.DisplayText(
                     data.GetProperty("ip").GetString() ?? "", 64),
-                FileCount = PipeValueValidator.NonNegativeInt(
-                    data.GetProperty("fileCount").GetInt32(), 1000, "fileCount"),
+                FileCount = count,
                 TotalBytes = PipeValueValidator.NonNegativeLong(
                     data.GetProperty("totalBytes").GetInt64(), long.MaxValue, "totalBytes"),
-                SampleNames = names
+                FileNames = names
             };
+        }
+
+        private static NativeTransferResultData ParseNativeTransferResult(JsonElement data)
+        {
+            string outcome = data.GetProperty("outcome").GetString() ?? "";
+            if (outcome is not ("transfer_completed" or "transfer_cancelled" or "transfer_failed"))
+                throw new JsonException("Invalid transfer outcome.");
+            var files = new List<ReceivedTransferFile>();
+            foreach (JsonElement file in data.GetProperty("files").EnumerateArray())
+            {
+                if (files.Count >= 1000 || file.GetArrayLength() != 3)
+                    throw new JsonException("Invalid transfer result file list.");
+                string state = file[1].GetString() ?? "";
+                if (state is not ("received" or "skipped" or "not_received"))
+                    throw new JsonException("Invalid transfer file result.");
+                files.Add(new ReceivedTransferFile(
+                    PipeValueValidator.DisplayText(file[0].GetString() ?? "", 200), state,
+                    PipeValueValidator.NonNegativeLong(file[2].GetInt64(), long.MaxValue, "sizeBytes")));
+            }
+            return new NativeTransferResultData(
+                PipeValueValidator.Identifier(data.GetProperty("transferId").GetString() ?? "", 64, "transferId"),
+                PipeValueValidator.DisplayText(data.GetProperty("deviceName").GetString() ?? "", 100),
+                outcome, files);
         }
 
         private static IReadOnlyList<TrustedDeviceData> ParseTrustedDevices(JsonElement data)

@@ -514,6 +514,11 @@ void HttpServer::setupRoutes(CrowApp& app) {
                 UploadAction::Cancel, transferId, credentialOwnerPrefix(credential), credential};
             result.body["cancelledFiles"] =
                 m_fileWriter->abortFilesWithPrefix(authorization.ownerPrefix + "win-" + authorization.transferId + "-");
+            const auto outcome = req.get_header_value("X-Transfer-Outcome");
+            if (outcome == "transfer_completed" || outcome == "transfer_cancelled" ||
+                outcome == "transfer_failed") {
+                m_nativeSessionStore->publishTransferResult(transferId, outcome);
+            }
         }
         return nativeResponse(result);
     });
@@ -987,7 +992,7 @@ void HttpServer::setupRoutes(CrowApp& app) {
                 }
                 results.push_back(std::move(responseFile));
                 if (!nativeTransferId.empty() && action == "skip") {
-                    m_nativeSessionStore->markFileTerminal(nativeTransferId, id);
+                    m_nativeSessionStore->markFileTerminal(nativeTransferId, id, true);
                 }
             }
             res.code = 200;
@@ -1810,7 +1815,8 @@ void HttpServer::setupRoutes(CrowApp& app) {
                 }
                 if (!nativeTransferId.empty()) {
                     m_nativeSessionStore->markFileTerminal(
-                        nativeTransferId, fileId);
+                        nativeTransferId, fileId,
+                        finalizeResult.disposition == FileFinalizeDisposition::Duplicate);
                 }
             }
 

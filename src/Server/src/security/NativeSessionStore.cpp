@@ -595,14 +595,16 @@ NativeSessionStore::Result NativeSessionStore::requestTransfer(
     const std::string transferId = request.transferId;
 
     json names = json::array();
-    for (size_t index = 0; index < std::min<size_t>(5, request.files.size()); ++index) {
-        names.push_back(request.files[index].name);
+    for (const auto& file : request.files) {
+        auto displayName = file.name;
+        for (auto& ch : displayName) if (static_cast<unsigned char>(ch) < 32) ch = ' ';
+        names.push_back(std::move(displayName));
     }
     const std::string displaySummary = json{
             {"requestId", requestId}, {"deviceId", request.deviceId},
             {"deviceName", request.deviceName}, {"ip", ip},
             {"fileCount", request.files.size()}, {"totalBytes", totalBytes},
-            {"sampleNames", names}
+            {"fileNames", names}
         }.dump();
     m_transfers.emplace(requestId, std::move(request));
     logNativeDiagnostic(json{{"event", "transfer_requested"},
@@ -708,7 +710,7 @@ bool NativeSessionStore::authorizeFile(
 }
 
 void NativeSessionStore::markFileTerminal(
-    const std::string& transferId, const std::string& fileId) {
+    const std::string& transferId, const std::string& fileId, bool skipped) {
     std::lock_guard lock(m_mutex);
     auto transfer = std::find_if(m_transfers.begin(), m_transfers.end(), [&](const auto& value) {
         return value.second.transferId == transferId;
@@ -716,10 +718,40 @@ void NativeSessionStore::markFileTerminal(
     if (transfer == m_transfers.end()) return;
     auto file = std::find_if(transfer->second.files.begin(), transfer->second.files.end(),
         [&](const auto& value) { return value.fileId == fileId; });
-    if (file != transfer->second.files.end()) file->terminal = true;
+    if (file != transfer->second.files.end() && !file->terminal) {
+        file->terminal = true;
+        file->skipped = skipped;
+    }
     // Keep a completed grant alive until the sender performs authenticated
     // cleanup. This preserves idempotent final-chunk retries when the response
     // is lost after the receiver has committed the file.
+}
+
+void NativeSessionStore::publishTransferResult(
+    const std::string& transferId, const std::string& outcome) {
+    if (!m_pipeServer) return;
+    std::lock_guard lock(m_mutex);
+    const auto item = std::find_if(m_transfers.begin(), m_transfers.end(), [&](const auto& entry) {
+        return entry.second.transferId == transferId;
+    });
+    if (item == m_transfers.end() || item->second.resultPublished ||
+        (item->second.state != TransferState::Approved &&
+         item->second.state != TransferState::Cancelled)) return;
+
+    const auto& transfer = item->second;
+    json files = json::array();
+    for (const auto& file : transfer.files) {
+        auto displayName = file.name;
+        for (auto& ch : displayName) if (static_cast<unsigned char>(ch) < 32) ch = ' ';
+        const auto status = !file.terminal ? "not_received" :
+            file.skipped ? "skipped" : "received";
+        files.push_back(json::array({std::move(displayName), status, file.sizeBytes}));
+    }
+    m_pipeServer->sendNativeTransferResult(json{
+        {"transferId", transfer.transferId}, {"deviceName", transfer.deviceName},
+        {"outcome", outcome}, {"files", std::move(files)}
+    }.dump());
+    item->second.resultPublished = true;
 }
 
 NativeSessionStore::Result NativeSessionStore::cancelTransfer(

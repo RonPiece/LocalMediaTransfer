@@ -386,6 +386,12 @@ void PipeServer::sendNativeTransferRequest(const std::string& requestJson) {
     } catch (...) {}
 }
 
+void PipeServer::sendNativeTransferResult(const std::string& resultJson) {
+    sendMessage("native_transfer_result", json{
+        {"type", "native_transfer_result"}, {"data", json::parse(resultJson)}
+    }.dump());
+}
+
 void PipeServer::sendTrustedDevices(const std::string& devicesJson) {
     try {
         sendMessage("trusted_devices", json{{"type", "trusted_devices"}, {"data", json::parse(devicesJson)}}.dump());

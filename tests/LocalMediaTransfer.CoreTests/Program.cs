@@ -1095,15 +1095,37 @@ internal static class Program
                 deviceId = "windows-device",
                 deviceName = "Sender PC",
                 ip = "192.168.1.20",
-                fileCount = 3,
+                fileCount = 102,
                 totalBytes = 1234,
-                sampleNames = new[] { "one.jpg", "two.mp4", "three.zip" }
+                fileNames = Enumerable.Range(1, 102).Select(index => $"file-{index}.bin").ToArray()
             }
         }));
         Assert(transfer.Success, "Bounded native transfer summary was rejected.");
         var transferData = (NativeTransferRequestData)transfer.Message!.Payload!;
-        Assert(transferData.SampleNames.Count == 3 && transferData.FileCount == 3,
-            "Native transfer summary was not parsed.");
+        Assert(transferData.FileNames.Count == 102 && transferData.FileCount == 102 &&
+            transferData.FileNames[^1] == "file-102.bin", "The full 102-file manifest was not parsed.");
+
+        PipeParseResult result = PipeMessageParser.Parse(JsonSerializer.Serialize(new
+        {
+            type = "native_transfer_result",
+            data = new
+            {
+                transferId = new string('e', 32),
+                deviceName = "Sender PC",
+                outcome = "transfer_cancelled",
+                files = new object[][]
+                {
+                    ["saved.bin", "received", 13L],
+                    ["duplicate.bin", "skipped", 17L],
+                    ["pending.bin", "not_received", 19L]
+                }
+            }
+        }));
+        Assert(result.Success, "Native cancellation results were rejected.");
+        var received = (NativeTransferResultData)result.Message!.Payload!;
+        Assert(received.Outcome == "transfer_cancelled" && received.Files[0].SizeBytes == 13 &&
+            received.Files.Select(file => file.State).SequenceEqual(new[] { "received", "skipped", "not_received" }),
+            "A cancellation result lost the individual receiver outcomes.");
 
         PipeParseResult oversized = PipeMessageParser.Parse(JsonSerializer.Serialize(new
         {

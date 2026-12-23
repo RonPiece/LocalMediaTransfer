@@ -66,6 +66,9 @@ public sealed class NativeTransferClient
         var rate = new NativeTransferRateTracker(Stopwatch.GetTimestamp());
         string outcome = "transfer_failed";
 
+        double AverageMediaMBps() => timer.Elapsed.TotalSeconds <= 0 ? 0 :
+            rate.AcknowledgedBytes / timer.Elapsed.TotalSeconds / 1_000_000d;
+
         void Report(TransferFileResult? file = null, long newlyAcknowledged = 0)
         {
             long bytes;
@@ -135,14 +138,12 @@ public sealed class NativeTransferClient
                 },
                 exception => exception is NativeClientException native && IsSessionFatal(native),
                 cancellationToken);
-            double average = timer.Elapsed.TotalSeconds <= 0 ? 0 :
-                rate.AcknowledgedBytes / timer.Elapsed.TotalSeconds / 1_000_000d;
             outcome = "transfer_completed";
             return new NativeTransferSummary(sources.Select(file =>
                 results.TryGetValue(file.FileId, out TransferFileResult? result) ? result :
                 new TransferFileResult(file.FileId, file.Name, TransferFileState.Failed,
                     ErrorCode: "not_processed")).ToArray(),
-                rate.AcknowledgedBytes, average, rate.PeakMBps, false);
+                rate.AcknowledgedBytes, AverageMediaMBps(), rate.PeakMBps, false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -150,7 +151,7 @@ public sealed class NativeTransferClient
             return new NativeTransferSummary(sources.Select(file =>
                 results.TryGetValue(file.FileId, out TransferFileResult? result) ? result :
                 new TransferFileResult(file.FileId, file.Name, TransferFileState.Cancelled))
-                .ToArray(), rate.AcknowledgedBytes, 0, rate.PeakMBps, true);
+                .ToArray(), rate.AcknowledgedBytes, AverageMediaMBps(), rate.PeakMBps, true);
         }
         finally
         {
@@ -160,7 +161,7 @@ public sealed class NativeTransferClient
             }
             finally
             {
-                await NativeTransferAuthorization.BestEffortCancelAsync(client, approval,
+                await NativeTransferAuthorization.BestEffortCancelAsync(client, approval, outcome,
                     CancellationToken.None);
             }
         }

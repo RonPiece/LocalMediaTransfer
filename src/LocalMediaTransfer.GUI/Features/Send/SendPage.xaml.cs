@@ -206,7 +206,7 @@ public sealed partial class SendPage : Page
         };
         try
         {
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            if (await DialogService.ShowAsync(dialog) != ContentDialogResult.Primary) return;
         }
         catch (Exception exception)
         {
@@ -447,14 +447,16 @@ public sealed partial class SendPage : Page
         if (_window is not null) _window.IsNativeTransferActive = true;
         SetState(SendState.WaitingForApproval, "Waiting for approval on the receiver…");
         TransferProgress.Value = 0;
+        bool acceptProgress = true;
         var progress = new Progress<NativeTransferProgress>(value =>
         {
+            if (!acceptProgress) return;
             SetState(SendState.Uploading,
                 $"Uploading: {value.TerminalFiles}/{value.TotalFiles} files · {value.CurrentMBps:F1} MB/s");
             double filePart = value.TotalFiles == 0 ? 0 :
                 value.TerminalFiles * 100d / value.TotalFiles;
             TransferProgress.Value = Math.Clamp(filePart, 0, 100);
-            ProgressText.Text = $"{value.AcknowledgedBytes:N0} bytes acknowledged · {value.TerminalFiles}/{value.TotalFiles} files finished";
+            ProgressText.Text = $"{FormatBytes(value.AcknowledgedBytes)} sent of {FormatBytes(value.PlannedBytes)} · {value.TerminalFiles}/{value.TotalFiles} files processed";
             if (value.File is not null)
             {
                 int index = _files.ToList().FindIndex(item =>
@@ -469,23 +471,61 @@ public sealed partial class SendPage : Page
             NativeTransferSummary summary = await new NativeTransferClient().SendAsync(
                 _connectedReceiver, _sources, SkipDuplicatesCheckBox.IsChecked != false,
                 progress, _activity.Token);
+            acceptProgress = false;
+            var completed = summary.Files.Where(file => file.State == TransferFileState.Completed).ToArray();
+            var completedIds = completed.Select(file => file.FileId).ToHashSet();
+            int skipped = summary.Files.Count(file => file.State == TransferFileState.Skipped);
             int failed = summary.Files.Count(file => file.State == TransferFileState.Failed);
-            TransferProgress.Value = 100;
-            if (summary.Cancelled) SetState(SendState.Cancelled, "Transfer cancelled. Your file selection was retained.");
-            else if (failed > 0) SetState(SendState.Mixed,
-                $"Transfer completed with {failed} failed files. Average {summary.AverageMBps:F1} MB/s; peak {summary.PeakMBps:F1} MB/s.");
-            else SetState(SendState.Completed,
-                $"Transfer complete. Average {summary.AverageMBps:F1} MB/s; peak {summary.PeakMBps:F1} MB/s.");
+            int cancelled = summary.Files.Count - completed.Length - skipped - failed;
+            long completedBytes = _sources.Where(file => completedIds.Contains(file.FileId)).Sum(file => file.SizeBytes);
+            string totals = $"{completed.Length:N0} sent · {skipped:N0} skipped · {failed:N0} failed" +
+                (cancelled > 0 ? $" · {cancelled:N0} canceled" : "");
+            string title = summary.Cancelled ? "Transfer canceled" :
+                failed > 0 ? "Transfer completed with issues" : "Transfer complete";
+            if (!summary.Cancelled) TransferProgress.Value = 100;
+            foreach (var result in summary.Files)
+            {
+                int index = _files.ToList().FindIndex(item => item.FileId == result.FileId);
+                if (index >= 0) _files[index] = _files[index] with { StateText = result.State.ToString() };
+            }
+            SetState(summary.Cancelled ? SendState.Cancelled :
+                failed > 0 ? SendState.Mixed : SendState.Completed, totals);
+            if (XamlRoot is { } root)
+                await TransferResultDialog.ShowAsync(root, title,
+                    $"{totals}\n{FormatBytes(completedBytes)} in completed files\nAverage {summary.AverageMBps:N1} MB/s · Peak {summary.PeakMBps:N1} MB/s",
+                    summary.Files.Select(file => $"{file.Name}  ·  " + (file.State switch
+                    {
+                        TransferFileState.Completed => file.SavedName is { } name && name != file.Name ? $"Sent as {name}" : "Sent",
+                        TransferFileState.Skipped => "Skipped (already on receiver)",
+                        TransferFileState.Cancelled => "Canceled",
+                        _ => "Failed"
+                    })));
+        }
+        catch (NativeClientException exception) when (exception.Code == "transfer_denied")
+        {
+            acceptProgress = false;
+            SetError("The receiver declined the transfer. No files were sent.");
+            if (XamlRoot is { } root)
+                await TransferResultDialog.ShowAsync(root, "Transfer declined",
+                    $"The receiver declined the transfer. 0 of {_sources.Count:N0} files sent.", []);
         }
         catch (NativeClientException exception) when (exception.Code == "credential_rejected")
         {
             _connectedReceiver = null;
             SetError("Receiver trust was revoked. Your files remain selected; pair again to resend.");
         }
-        catch (OperationCanceledException) { SetState(SendState.Cancelled, "Transfer cancelled."); }
+        catch (OperationCanceledException)
+        {
+            acceptProgress = false;
+            SetState(SendState.Cancelled, "Canceled before any files were sent.");
+            if (XamlRoot is { } root)
+                await TransferResultDialog.ShowAsync(root, "Transfer canceled",
+                    $"0 of {_sources.Count:N0} files sent.", []);
+        }
         catch (Exception exception) { SetError(exception.Message); }
         finally
         {
+            acceptProgress = false;
             if (_window is not null)
             {
                 _window.IsNativeTransferActive = false;
@@ -570,10 +610,7 @@ public sealed partial class SendPage : Page
             new Thickness(20, 20, 20, 24);
     }
 
-    private static string FormatBytes(long bytes) => bytes >= 1_000_000_000
-        ? $"{bytes / 1_000_000_000d:N1} GB"
-        : bytes >= 1_000_000 ? $"{bytes / 1_000_000d:N1} MB"
-        : $"{bytes / 1_000d:N1} KB";
+    private static string FormatBytes(long bytes) => TransferResultDialog.FormatSize(bytes);
 
     private sealed record SelectedFileItem(string FileId, string Name,
         string SizeText, string StateText);

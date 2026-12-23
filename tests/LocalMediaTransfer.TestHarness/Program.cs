@@ -2309,11 +2309,11 @@ internal static class TestHarness
     {
         Console.WriteLine("Verifying 1,000-file approved HTTPS transfer and 1,001-file rejection...");
         string session = "win-" + Guid.NewGuid().ToString("N");
-        var files = Enumerable.Range(0, 1001).Select(index => new {
-            fileId = session + "-" + index.ToString("D4"),
-            name = "manifest-boundary-" + index.ToString("D4") + ".bin", sizeBytes = 4
-        }).ToArray();
-        foreach (int count in new[] { 1001, 1000 }) {
+        foreach (int count in new[] { 1001, 1000, 102 }) {
+            var files = Enumerable.Range(0, count).Select(index => new {
+                fileId = session + "-" + index.ToString("D4"),
+                name = $"manifest-{count}-{index:D4}.bin", sizeBytes = 4
+            }).ToArray();
             using var request = new HttpRequestMessage(HttpMethod.Post, "/native/v1/transfers/requests") {
                 Content = JsonContent.Create(new { protocolVersion = 1, clientSessionId = session,
                     skipExactDuplicates = false, files = files.Take(count).ToArray() })
@@ -2328,6 +2328,10 @@ internal static class TestHarness
             using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             string requestId = body.RootElement.GetProperty("requestId").GetString()!;
             string transferId = body.RootElement.GetProperty("transferId").GetString()!;
+            JsonElement prompt = await pipe.WaitForTransferMessageAsync("native_transfer_request", requestId);
+            JsonElement names = prompt.GetProperty("fileNames");
+            Assert(names.GetArrayLength() == count && names[count - 1].GetString() == files[^1].name,
+                "The receiver's approval prompt did not include every filename.");
             await pipe.SendAcknowledgedCommandAsync("approve_native_transfer", requestId);
             using var statusRequest = new HttpRequestMessage(HttpMethod.Post, $"/native/v1/transfers/requests/{requestId}/status");
             statusRequest.Headers.Add("X-Device-Credential", credential);
@@ -2336,7 +2340,8 @@ internal static class TestHarness
             using var statusBody = JsonDocument.Parse(await status.Content.ReadAsStringAsync());
             string grant = statusBody.RootElement.GetProperty("token").GetString()!;
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-            for (int index = 0; index < 1000; ++index) {
+            int uploaded = count == 102 ? 1 : count;
+            for (int index = 0; index < uploaded; ++index) {
                 byte[] content = BitConverter.GetBytes(index);
                 using var upload = new HttpRequestMessage(HttpMethod.Post, "/upload_chunk") { Content = new ByteArrayContent(content) };
                 upload.Headers.Add("X-Upload-Token", grant);
@@ -2354,8 +2359,18 @@ internal static class TestHarness
             }
             using var cancel = new HttpRequestMessage(HttpMethod.Post, $"/native/v1/transfers/{transferId}/cancel");
             cancel.Headers.Add("X-Upload-Token", grant);
+            string outcome = count == 102 ? "transfer_cancelled" : "transfer_completed";
+            cancel.Headers.Add("X-Transfer-Outcome", outcome);
             using var ended = await http.SendAsync(cancel);
             ended.EnsureSuccessStatusCode();
+            JsonElement result = await pipe.WaitForTransferMessageAsync("native_transfer_result", transferId);
+            JsonElement results = result.GetProperty("files");
+            Assert(result.GetProperty("outcome").GetString() == outcome &&
+                results.GetArrayLength() == count &&
+                results[0][0].GetString() == files[0].name &&
+                results.EnumerateArray().Count(file => file[1].GetString() == "received") == uploaded &&
+                results[count - 1][1].GetString() == (count == 102 ? "not_received" : "received"),
+                "Receiver summary did not preserve observed file outcomes.");
         }
         Console.WriteLine("1,000-file transfer verified exact bytes for every file.");
         await MeasureDuplicateInventoryAsync(context);
@@ -3430,6 +3445,8 @@ internal sealed class PipeConnection : IAsyncDisposable
     private readonly SemaphoreSlim _browserLinkConsumed = new(0, 1);
     private readonly ConcurrentQueue<JsonElement> _nativePairingRequests = new();
     private readonly SemaphoreSlim _nativePairingRequestReceived = new(0);
+    private readonly ConcurrentDictionary<(string Type, string Id), TaskCompletionSource<JsonElement>>
+        _transferMessages = new();
     private readonly ConcurrentDictionary<string,
         TaskCompletionSource<PipeCommandResult>> _pendingCommands = new();
     private readonly SemaphoreSlim _writeLock = new(1, 1);
@@ -3520,6 +3537,10 @@ internal sealed class PipeConnection : IAsyncDisposable
         }
         return request;
     }
+
+    public Task<JsonElement> WaitForTransferMessageAsync(string type, string id) =>
+        _transferMessages.GetOrAdd((type, id), _ => new(TaskCreationOptions.RunContinuationsAsynchronously))
+            .Task.WaitAsync(TimeSpan.FromSeconds(10));
 
     public async Task SendAcknowledgedCommandAsync(
         string type,
@@ -3626,6 +3647,14 @@ internal sealed class PipeConnection : IAsyncDisposable
                     {
                         _nativePairingRequests.Enqueue(messageData.Clone());
                         _nativePairingRequestReceived.Release();
+                    }
+                    else if (messageType is "native_transfer_request" or "native_transfer_result")
+                    {
+                        string idProperty = messageType == "native_transfer_request" ? "requestId" : "transferId";
+                        string id = messageData.GetProperty(idProperty).GetString()!;
+                        _transferMessages.GetOrAdd((messageType, id),
+                            _ => new(TaskCreationOptions.RunContinuationsAsynchronously))
+                            .TrySetResult(messageData.Clone());
                     }
                     else if (messageType == "command_result")
                     {
