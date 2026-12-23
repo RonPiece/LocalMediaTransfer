@@ -1,7 +1,7 @@
 # Release process
 
 `VERSION` is the single source of truth for the Windows GUI, C++ server,
-iPhone app, installer, and benchmark client. Product releases use Semantic
+mobile app, installer, and benchmark client. Product releases use Semantic
 Versioning in `MAJOR.MINOR.PATCH` form. Static manifests in several toolchains
 must contain a copy; `scripts/set-version.ps1` updates them together, and
 repository validation rejects drift. The installer takes its version directly
@@ -10,10 +10,12 @@ properties.
 
 | Identifier | Purpose | When to change it |
 |---|---|---|
-| `VERSION` | User-visible product release number across desktop, server, iPhone, installer, and benchmark client | When preparing a new product release |
+| `VERSION` | User-visible product release number across desktop, server, mobile, installer, and benchmark client | When preparing a new product release |
+| Browser asset version | Cache key for the browser bundle and its dependent assets | When served browser assets change |
 | Git commit | Identifies exact development source and built artifacts | Every commit; no product version bump required |
 | `vMAJOR.MINOR.PATCH` tag, `CHANGELOG.md`, GitHub Release | Identifies and describes a published product release | Once the candidate is accepted |
 | iOS `CFBundleVersion` build number | Distinguishes iPhone builds with the same product version | Increment before distributing another build when the distribution channel requires it |
+| Android version code | Orders updates for the same Android application ID | Advance for distributed builds using the configured build service when Android is included |
 | Protocol, pairing, database, and diagnostic schema versions | Select compatibility and storage formats | Only when their own contracts change |
 
 `VERSION` may therefore remain `2.0.0` on commits after the `v2.0.0` tag. Those
@@ -22,7 +24,8 @@ and published. A local tag alone does not establish that a GitHub Release or
 downloadable binary was published. Do not rewrite the existing tag just to
 relabel later fixes.
 
-The initial public release is `2.0.0`. After it is released:
+The initial public GitHub Release is `v2.0.0` and is marked as a prerelease.
+Choose the next version from the approved scope.
 
 - use `2.0.1` for a compatible bug-fix release;
 - use `2.1.0` for a backward-compatible feature release;
@@ -60,52 +63,44 @@ new version. On release day, use the UTC date in `YYYY-MM-DD` format.
 
 ## Verify and release
 
-1. Run the publication checklist in `docs/PUBLICATION_CHECKLIST.md`.
-   Complete the [release acceptance evidence](RELEASE_ACCEPTANCE.md), including
-   measured stress and device/installer results, before publishing any draft.
-2. Run the complete verification dispatcher:
+1. Open a focused release-preparation PR. Record the candidate commit,
+   intended platforms, and applicable checks from the
+   [release acceptance matrix](RELEASE_ACCEPTANCE.md). Use the
+   [publication checklist](PUBLICATION_CHECKLIST.md) to review packaged notices
+   and confirm private material stays out of releases.
+2. Run the full verification dispatcher. Check the hosted Windows and macOS
+   compiler results for the candidate. If the candidate includes Android, also
+   require its compiler and manifest check plus physical-device acceptance.
+   Record device and installer results separately from automated checks.
 
    ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File `
-     .\scripts\verify.ps1 `
-     -Target all
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1 -Target all
    ```
 
-3. Build and inspect the Windows release artifacts. Their default version is
-   read from `VERSION`:
+3. Use a manual Windows release workflow run on the verified candidate to
+   exercise packaging without a release tag. To build and independently verify
+   the Windows artifact set locally, run:
 
    ```powershell
-     powershell -NoProfile -ExecutionPolicy Bypass -File `
-     .\tools\LocalMediaTransfer.InnoSetup\build.ps1 `
-     -ReleaseArtifacts
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\LocalMediaTransfer.InnoSetup\build.ps1 -ReleaseArtifacts -KeepStaging
+   powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\LocalMediaTransfer.InnoSetup\verify-release-artifacts.ps1
    ```
 
-   This creates the installer EXE, portable x64 ZIP, and `SHA256SUMS.txt` under
-   `tools\LocalMediaTransfer.InnoSetup\output`. Packaging checks that the
-   installer's Windows file version and the staged GUI/server file versions
-   match `VERSION`. Both artifacts contain the generated license bundle for
-   the exact native, NuGet, and browser runtime closure. Review that bundle
-   before publishing and independently recompute both SHA-256 hashes before
-   upload.
-
-4. Commit the release preparation, merge it into `main`, and push `main`.
-5. Confirm the unsigned iOS PR workflow passed for the candidate. Windows cannot
-   compile Swift. The Windows release workflow also calls that reusable macOS
-   workflow at its own commit and waits for success before building Windows.
-6. After the artifacts and notices are accepted, create an annotated tag:
-
-   ```powershell
-   git tag -a v2.0.1 -m "Local Media Transfer 2.0.1"
-   git push origin v2.0.1
-   ```
-
-7. The tag triggers the Windows release workflow. It verifies that commit,
-   builds artifacts, tests the staged server, verifies checksums, and creates a
-   **draft** containing the EXE, portable ZIP and `SHA256SUMS.txt`. Review that
-   draft rather than uploading untested replacement binaries. Paste the matching
-   section from `CHANGELOG.md`, complete the acceptance evidence, then publish.
-   A failed workflow must be fixed and rerun; do not bypass its checks by
-   manually assembling a public release.
+   Review the installer EXE, portable ZIP, checksums, and bundled notices.
+   Record the source SHA and artifact hashes used for installation acceptance.
+4. Obtain approval to merge the release PR. Confirm the exact resulting commit
+   on `main` has passed the required checks. Review existing local and remote
+   tags and GitHub Releases before obtaining approval to create and push a new
+   annotated version tag. Keep existing tags at their original commits.
+5. The tag starts the Windows release workflow. It builds from that commit,
+   tests the staged server, verifies the checksums, attests artifact provenance,
+   and attaches the verified artifact set to a draft. If a gate fails,
+   diagnose and rerun the same candidate when possible. If a fix changes the
+   candidate commit after tagging, prepare a new version and tag.
+6. Review the draft's notes against `CHANGELOG.md`, verify the attached files
+   and their provenance, and close the applicable acceptance rows. Obtain
+   explicit publication approval before publishing the draft. Android Play or
+   iOS store submission requires its own approval and acceptance evidence.
 
 ## iOS build number
 

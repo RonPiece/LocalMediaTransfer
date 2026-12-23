@@ -17,7 +17,7 @@ if ($workflow -notmatch '(?s)permissions:\s+contents: read.*?  publish:.*?permis
 }
 foreach ($action in [regex]::Matches($workflow, 'uses: ([^\r\n]+)')) {
     if ($action.Groups[1].Value.Trim() -eq './.github/workflows/ios-unsigned-ipa.yml') { continue }
-    if ($action.Groups[1].Value -notmatch '^actions/[a-z-]+@[a-f0-9]{40} # v\d+$') {
+    if ($action.Groups[1].Value -notmatch '^actions/[a-z-]+@[a-f0-9]{40} # v\d+(?:\.\d+){0,2}$') {
         throw 'Release action is not pinned to a full commit.'
     }
 }
