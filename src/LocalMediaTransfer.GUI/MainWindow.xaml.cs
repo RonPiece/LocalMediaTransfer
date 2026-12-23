@@ -23,7 +23,34 @@ namespace LocalMediaTransfer.GUI
         private bool _isForceClosing;
         private bool _trayDisposed;
         private AppShellStatusKind _shellStatus = AppShellStatusKind.Stopped;
-        public bool IsNativeTransferActive { get; set; }
+        public bool IsNativeTransferActive { get; private set; }
+        internal string OutgoingText { get; private set; } = "";
+        internal double OutgoingPercent { get; private set; }
+        internal bool OutgoingIndeterminate { get; private set; }
+        internal event Action? OutgoingChanged;
+        internal bool Receiving => PipeClient.IsConnected && PipeClient.LatestMetrics?.Metrics.IsActive == true;
+        internal bool TransferBusy => IsNativeTransferActive || Receiving;
+        private bool _wasReceiving;
+
+        internal void ShowOutgoing(string label, double percent, bool checking)
+        {
+            bool starting = !IsNativeTransferActive;
+            IsNativeTransferActive = true;
+            OutgoingText = label;
+            OutgoingPercent = percent;
+            OutgoingIndeterminate = checking;
+            if (starting) ReceiverChanged?.Invoke();
+            OutgoingChanged?.Invoke();
+        }
+
+        internal void EndOutgoing()
+        {
+            if (!IsNativeTransferActive) return;
+            IsNativeTransferActive = false;
+            OutgoingText = "";
+            OutgoingChanged?.Invoke();
+            ReceiverChanged?.Invoke();
+        }
         public event Action? NativeTransferCancellationRequested;
         public event Action<int>? PendingApprovalsChanged;
         public int PendingApprovalCount { get; private set; }
@@ -67,6 +94,13 @@ namespace LocalMediaTransfer.GUI
             PipeClient.NativeReconnected += name => DispatcherQueue.TryEnqueue(() =>
                 NotifyVerified("Saved PC reconnected", $"{name} verified its pairing. No files have been approved."));
             ReceiverChanged += PaintReceiverLight;
+            ReceiverChanged += () => LiveBadge.Visibility = TransferBusy ? Visibility.Visible : Visibility.Collapsed;
+            PipeClient.MetricsReceived += _ => DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_wasReceiving == Receiving) return;
+                _wasReceiving = Receiving;
+                ReceiverChanged?.Invoke();
+            });
             _controller.Start();
             UpdateStatusIndicatorPresentation();
 
@@ -94,6 +128,9 @@ namespace LocalMediaTransfer.GUI
 
         public Task RestartServerAsync(string logMessage, bool suppressDisconnectLog = false)
         {
+            if (TransferBusy)
+                return DialogService.ShowMessageAsync(Content.XamlRoot, "Transfer in progress",
+                    "Restart the local receiver after the transfer finishes to apply the change.");
             return _controller.RestartServerAsync(logMessage, suppressDisconnectLog);
         }
 
@@ -118,6 +155,7 @@ namespace LocalMediaTransfer.GUI
                 AppShellStatusKind.Connecting or AppShellStatusKind.Conflict) return;
 
             bool start = _shellStatus == AppShellStatusKind.Stopped;
+            if ((!start || restart) && TransferBusy) return;
             ReceiverOperation = restart ? "Restarting receiver…" : start ? "Starting receiver…" : "Stopping receiver…";
             ReceiverChanged?.Invoke();
             try
@@ -155,7 +193,7 @@ namespace LocalMediaTransfer.GUI
                     break;
                 case AppShellStatusKind.Running:
                     StatusDot.Fill = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorSuccessBrush"];
-                    StatusText.Text = "Receiver ready";
+                    StatusText.Text = "Local receiver ready";
                     break;
                 case AppShellStatusKind.Conflict:
                     StatusDot.Fill = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCautionBrush"];
@@ -167,7 +205,7 @@ namespace LocalMediaTransfer.GUI
                     break;
                 default:
                     StatusDot.Fill = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCriticalBrush"];
-                    StatusText.Text = "Receiver stopped";
+                    StatusText.Text = "Local receiver off";
                     break;
             }
             ToolTipService.SetToolTip(StatusIndicatorContainer, StatusText.Text);

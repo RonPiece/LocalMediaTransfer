@@ -2078,6 +2078,14 @@ internal static class TestHarness
         AssertEqual("approved", approvedBody.RootElement.GetProperty("status").GetString(),
             "Native Windows credential was not trusted after two-sided approval.");
 
+        using (var verifyDesktop = new HttpRequestMessage(HttpMethod.Post, "/verify_token"))
+        {
+            verifyDesktop.Headers.Add("X-Upload-Token", credential);
+            using var verified = await http.SendAsync(verifyDesktop);
+            using var body = JsonDocument.Parse(await verified.Content.ReadAsStringAsync());
+            Assert(!string.IsNullOrWhiteSpace(body.RootElement.GetProperty("receiverName").GetString()),
+                "Trusted sender needs the receiver display name.");
+        }
         using (var directUpload = new HttpRequestMessage(HttpMethod.Post, "/upload/preflight")
         {
             Content = JsonContent.Create(new

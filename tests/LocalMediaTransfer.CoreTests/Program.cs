@@ -1206,6 +1206,18 @@ internal static class Program
 
     private static Task SendStateMachineGatesActions()
     {
+        Assert(SendStateMachine.DisplayName("192.168.1.2", "Laptop", "192.168.1.2") == "Laptop" &&
+            SendStateMachine.DisplayName(null, null, "192.168.1.2") == "192.168.1.2" &&
+            SendStateMachine.DisplayName("Office", null, null) == "Office", "Prefer a real device name.");
+        var context = new TransferReport.Context(TransferReport.Correlate("test-request"), "Stopped", true,
+            [new(1, 19, "Skipped"), new(2, 100, "Completed", "untrusted message")]);
+        var details = TransferReport.Serialize(DateTimeOffset.UtcNow, "sent", "Transfer complete",
+            new(1,1,0), 100, new(2000,1,2), null, 100, context);
+        using var diag = JsonDocument.Parse(details);
+        var data = diag.RootElement.GetProperty("diagnostics");
+        Assert(data.GetProperty("schemaVersion").GetInt32() == 2 && data.GetProperty("skippedBytes").GetInt64() == 19 &&
+            data.GetProperty("completedBytesMatchAcknowledged").GetBoolean() && !details.Contains("test-request") && !details.Contains("untrusted message"),
+            "Diagnostics must preserve count and byte meaning while omitting raw request identifiers.");
         var json = TransferReport.Serialize(DateTimeOffset.UtcNow, "sent", "Transfer complete",
             new(2, 1, 0), 2500000000000, new(3400, 25, 31), null, 2500000000000);
         using var report = System.Text.Json.JsonDocument.Parse(json);

@@ -32,7 +32,7 @@ public sealed class PairingClient
         };
     }
 
-    public async Task VerifyReceiverAsync(TrustedReceiver receiver, CancellationToken cancellationToken, bool interactive = false)
+    public async Task<TrustedReceiver> VerifyReceiverAsync(TrustedReceiver receiver, CancellationToken cancellationToken, bool interactive = false)
     {
         using var client = NativeSecurity.CreatePinnedClient(receiver.HttpsBaseUri,
             receiver.CertificateFingerprint);
@@ -54,6 +54,14 @@ public sealed class PairingClient
             RequiredString(verified.RootElement, "scope") != "trusted" ||
             RequiredString(verified.RootElement, "environment") != receiver.Environment)
             throw new NativeClientException("credential_rejected", "This PC is no longer trusted. Pair again.");
+        string? label = verified.RootElement.TryGetProperty("receiverName", out var name) &&
+            name.ValueKind == JsonValueKind.String ? name.GetString()?.Trim() : null;
+        return receiver with
+        {
+            Name = label is { Length: > 0 and <= 64 } && label.All(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_' or '.')
+                ? label : receiver.Name,
+            LastSeen = DateTimeOffset.UtcNow
+        };
     }
 
     private static int ReadProtocolVersion(JsonElement identity)

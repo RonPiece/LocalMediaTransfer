@@ -89,6 +89,7 @@ public sealed class NativeTransferClient
         var results = new ConcurrentDictionary<string, TransferFileResult>();
         long planned = sources.Sum(file => file.SizeBytes);
         int terminal = 0;
+        bool checking = skipExactDuplicates;
         Stopwatch timer = Stopwatch.StartNew();
         var rate = new NativeTransferRateTracker(Stopwatch.GetTimestamp());
         string outcome = "transfer_failed";
@@ -109,11 +110,13 @@ public sealed class NativeTransferClient
             }
             telemetry.RecordCurrentMediaRate(current);
             progress?.Report(new NativeTransferProgress(bytes, planned,
-                Volatile.Read(ref terminal), sources.Count, current, file));
+                Volatile.Read(ref terminal), sources.Count, current, file, timer.ElapsedMilliseconds, checking));
         }
 
         try
         {
+            Report();
+            await using var displayTimer = new Timer(_ => Report(), null, 1000, 1000);
             var skipped = new HashSet<string>();
             if (skipExactDuplicates)
             {
@@ -125,8 +128,12 @@ public sealed class NativeTransferClient
             }
             TransferSource[] pending = sources
                 .Where(file => !skipped.Contains(file.FileId)).ToArray();
-            planned = pending.Sum(file => file.SizeBytes);
-            await using var displayTimer = new Timer(_ => Report(), null, 1000, 1000);
+            lock (rate)
+            {
+                planned = pending.Sum(file => file.SizeBytes);
+                checking = false;
+            }
+            Report();
             await BoundedWorkerPool.RunAsync(pending,
                 Math.Clamp(configuration.ParallelFiles, 1, DefaultParallelFiles),
                 async (_, file, workerToken) =>
@@ -176,7 +183,8 @@ public sealed class NativeTransferClient
                 results.TryGetValue(file.FileId, out TransferFileResult? result) ? result :
                 new TransferFileResult(file.FileId, file.Name, TransferFileState.Failed,
                     ErrorCode: "not_processed")).ToArray(),
-                rate.AcknowledgedBytes, AverageMediaMBps(), rate.PeakMBps, false, timer.ElapsedMilliseconds);
+                rate.AcknowledgedBytes, AverageMediaMBps(), rate.PeakMBps, false, timer.ElapsedMilliseconds,
+                approval.RequestId, configuration.ChunkSizeBytes, Math.Clamp(configuration.ParallelFiles, 1, DefaultParallelFiles));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -185,7 +193,8 @@ public sealed class NativeTransferClient
             return new NativeTransferSummary(sources.Select(file =>
                 results.TryGetValue(file.FileId, out TransferFileResult? result) ? result :
                 new TransferFileResult(file.FileId, file.Name, TransferFileState.Cancelled))
-                .ToArray(), rate.AcknowledgedBytes, AverageMediaMBps(), rate.PeakMBps, true, timer.ElapsedMilliseconds);
+                .ToArray(), rate.AcknowledgedBytes, AverageMediaMBps(), rate.PeakMBps, true, timer.ElapsedMilliseconds,
+                approval.RequestId, configuration.ChunkSizeBytes, Math.Clamp(configuration.ParallelFiles, 1, DefaultParallelFiles));
         }
         finally
         {

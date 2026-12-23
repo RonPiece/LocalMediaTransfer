@@ -155,6 +155,7 @@ namespace LocalMediaTransfer.GUI.Features.Security
                 return false;
             }
 
+            if (mainWindow.TransferBusy) return false;
             PipeCommandAcknowledgement revoked =
                 await pipeClient.RevokeAllDevicesAcknowledgedAsync();
             if (!revoked.Success)

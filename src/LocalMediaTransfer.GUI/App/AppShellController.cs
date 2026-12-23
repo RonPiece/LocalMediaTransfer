@@ -261,7 +261,9 @@ namespace LocalMediaTransfer.GUI.AppServices
                     ? await PipeClient.ApproveNativeTransferAcknowledgedAsync(request.RequestId)
                     : await PipeClient.DenyNativeTransferAcknowledgedAsync(request.RequestId);
                 if (!approved && result.Success)
-                    await TransferReports.SaveAsync(true, "Transfer declined", new(0, 0, request.FileCount), 0, null);
+                    await TransferReports.SaveAsync(true, "Transfer declined", new(0, 0, 0, request.FileCount), 0, null,
+                        context: new(TransferReport.Correlate(request.RequestId), "Running", null, [],
+                            SelectedFiles: request.FileCount, SelectedBytes: request.TotalBytes));
                 AddNetworkLog(result.Success
                     ? $"Incoming Windows transfer {(approved ? "approved" : "denied")}: {request.FileCount} files from {request.DeviceName}"
                     : "Transfer decision was not applied: " + result.Error);
@@ -273,7 +275,7 @@ namespace LocalMediaTransfer.GUI.AppServices
             string uploadFolder = ServerManager.UploadDir;
             _dispatcherQueue.TryEnqueue(async () =>
             {
-                if (IsClosing || _xamlRootProvider() is not { } root) return;
+                var root = _xamlRootProvider();
                 var saved = result.Files.Where(file => file.State == "received").ToArray();
                 int received = result.Totals?.Received ?? saved.Length;
                 int skipped = result.Totals?.Skipped ?? result.Files.Count(file => file.State == "skipped");
@@ -297,7 +299,10 @@ namespace LocalMediaTransfer.GUI.AppServices
                             _ => "Not received"
                         }, file.State == "received" ? uploadFolder : null)),
                         received == 0 ? null : uploadFolder, new(received, skipped, remaining), incoming: true,
-                        completedBytes: result.Totals?.SavedBytes ?? saved.Sum(file => file.SizeBytes), timing: result.Timing);
+                        completedBytes: result.Totals?.SavedBytes ?? saved.Sum(file => file.SizeBytes), timing: result.Timing,
+                        context: new(TransferReport.Correlate(result.RequestId), "Running", null,
+                            result.Files.Select((f, i) => new TransferReport.Item(i + 1, f.SizeBytes, f.State)).ToArray(),
+                            SelectedFiles: received + skipped + remaining));
                 }
                 catch (Exception exception) { App.LogDiagnostic("Incoming transfer result", exception.Message); }
             });

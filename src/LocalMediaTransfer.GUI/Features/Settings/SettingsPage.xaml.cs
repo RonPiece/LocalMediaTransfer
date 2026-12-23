@@ -33,6 +33,8 @@ namespace LocalMediaTransfer.GUI.Features.Settings
             if (e.Parameter is MainWindow mainWindow)
             {
                 _mainWindow = mainWindow;
+                mainWindow.ReceiverChanged += RefreshTransferGuard;
+                RefreshTransferGuard();
 
                 _isInitializing = true;
                 UploadPath.Text = mainWindow.ServerManager.UploadDir;
@@ -44,6 +46,20 @@ namespace LocalMediaTransfer.GUI.Features.Settings
                         : 0;
                 _isInitializing = false;
             }
+        }
+
+        protected override void OnNavigatedFrom(NavigationEventArgs e)
+        {
+            if (_mainWindow != null) _mainWindow.ReceiverChanged -= RefreshTransferGuard;
+            base.OnNavigatedFrom(e);
+        }
+
+        private void RefreshTransferGuard()
+        {
+            bool unlocked = _mainWindow?.TransferBusy != true;
+            BrowseUploadButton.IsEnabled = unlocked && !ApplicationEnvironment.Current.IsTest;
+            FilenameConflictSelector.IsEnabled = InsecureHttpToggle.IsEnabled = unlocked;
+            BusyHint.Visibility = unlocked ? Visibility.Collapsed : Visibility.Visible;
         }
 
         private void LoadSettings()
@@ -81,6 +97,13 @@ namespace LocalMediaTransfer.GUI.Features.Settings
                     _isInitializing = false;
                     return;
                 }
+            }
+            if (_mainWindow.TransferBusy)
+            {
+                _isInitializing = true;
+                InsecureHttpToggle.IsOn = _mainWindow.ServerManager.AllowInsecureHttp;
+                _isInitializing = false;
+                return;
             }
             bool requested = InsecureHttpToggle.IsOn;
             try
@@ -165,7 +188,7 @@ namespace LocalMediaTransfer.GUI.Features.Settings
             var folderPath = App.MainWindow == null
                 ? null
                 : await FolderPickerService.PickFolderPathAsync(App.MainWindow);
-            if (!string.IsNullOrWhiteSpace(folderPath))
+            if (_mainWindow?.TransferBusy != true && !string.IsNullOrWhiteSpace(folderPath))
             {
                 UploadPath.Text = folderPath;
                 AppSettingsService.UploadDirectory = folderPath;

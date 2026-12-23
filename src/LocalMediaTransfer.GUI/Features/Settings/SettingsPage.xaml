@@ -21,6 +21,8 @@
 
             <StackPanel Grid.Row="0" Spacing="4">
                 <TextBlock Text="Settings" Style="{StaticResource LmtHeading}" />
+                <TextBlock x:Name="BusyHint" Visibility="Collapsed" TextWrapping="Wrap" Foreground="{ThemeResource LmtAccent}"
+                           Text="Settings that restart the receiver are locked until the transfer finishes."/>
                 <TextBlock Text="Configure server behavior and app preferences"
                            Style="{StaticResource LmtSectionSubtitleTextStyle}"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />

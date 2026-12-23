@@ -48,9 +48,9 @@ internal static class TransferResultDialog
 
     internal static async Task ShowAsync(XamlRoot? root, string title, string summary,
         IEnumerable<TransferRow> details, string? uploadFolder = null, Counts? counts = null, bool incoming = false,
-        long? completedBytes = null, Services.TransferTiming? timing = null, long? acknowledgedBytes = null)
+        long? completedBytes = null, Services.TransferTiming? timing = null, long? acknowledgedBytes = null, Context? context = null)
     {
-        bool reported = await TransferReports.SaveAsync(incoming, title, counts, completedBytes, timing, acknowledgedBytes: acknowledgedBytes);
+        bool reported = await TransferReports.SaveAsync(incoming, title, counts, completedBytes, timing, acknowledgedBytes: acknowledgedBytes, context: context);
         if (root == null) return;
         var rows = details.ToArray();
         var content = new StackPanel { Spacing = 12 };

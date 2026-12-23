@@ -162,6 +162,7 @@
                                  Foreground="{ThemeResource LmtAccent}" Minimum="0" Maximum="100" Value="0"
                                  AutomationProperties.Name="Outbound transfer progress"
                                  AutomationProperties.HelpText="Percentage of planned media bytes acknowledged"/>
+                    <TextBlock x:Name="TransferScope" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                     <TextBlock x:Name="ProgressText" TextWrapping="Wrap"/>
                 </StackPanel>
             </Border>

@@ -69,21 +69,33 @@
                     <Button HorizontalAlignment="Right" Content="Windows reports" Click="Reports_Click"
                             ToolTipService.ToolTip="Open local JSON summaries for sent and received Windows transfers"/>
                 </Grid>
-                <TextBlock Text="Live receiver performance and the last three Windows transfers this session"
-                           Style="{StaticResource LmtSectionSubtitleTextStyle}"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                <ItemsControl x:Name="WindowsActivity" IsTabStop="False">
-                    <ItemsControl.ItemTemplate>
+                <Border x:Name="OutgoingCard" Style="{StaticResource LmtCardBorderStyle}" Padding="16" Visibility="Collapsed">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="Outgoing · Use Send to cancel" FontWeight="SemiBold" Foreground="{ThemeResource LmtAccent}" />
+                        <TextBlock x:Name="OutgoingLabel" TextWrapping="Wrap"/>
+                        <ProgressBar x:Name="OutgoingProgress" Maximum="100" Height="8" CornerRadius="4" AutomationProperties.Name="Sending progress"/>
+                    </StackPanel>
+                </Border>
+                <TextBlock Text="Recent Windows transfers" Margin="0,10,0,0" FontWeight="SemiBold" FontSize="16"/>
+                <TextBlock x:Name="ReportHint" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                <ListView x:Name="WindowsActivity" MaxHeight="310" IsItemClickEnabled="True" SelectionMode="None"
+                          ItemClick="Report_Click" AutomationProperties.Name="Windows transfers. Select to locate JSON">
+                    <ListView.ItemTemplate>
                         <DataTemplate>
-                            <Border Style="{StaticResource LmtCardBorderStyle}" Padding="14,10" Margin="0,6,0,0">
-                                <TextBlock Text="{Binding}" TextWrapping="Wrap" />
-                            </Border>
+                            <StackPanel Padding="4,8" Spacing="4">
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding Detail}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                            </StackPanel>
                         </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                    </ListView.ItemTemplate>
+                </ListView>
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Button x:Name="Newer" Content="Newer" Click="Newer_Click" Visibility="Collapsed"/>
+                    <Button x:Name="Older" Content="Older" Click="Older_Click" Visibility="Collapsed"/>
+                </StackPanel>
             </StackPanel>
 
-            <Grid x:Name="MetricsGrid" Grid.Row="1" ColumnSpacing="14" RowSpacing="14">
+            <Grid x:Name="MetricsGrid" Visibility="Collapsed" Grid.Row="1" ColumnSpacing="14" RowSpacing="14">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition x:Name="MetricsColumn1" Width="*" />
                     <ColumnDefinition x:Name="MetricsColumn2" Width="0" />
@@ -99,7 +111,7 @@
 
                 <Border x:Name="SpeedCard" Style="{StaticResource LmtCardBorderStyle}" Padding="18" MinHeight="108">
                     <StackPanel Spacing="8">
-                        <TextBlock Text="Current transfer speed" TextWrapping="Wrap" Foreground="{ThemeResource LmtAccent}" />
+                        <TextBlock Text="Incoming speed" TextWrapping="Wrap" Foreground="{ThemeResource LmtAccent}" />
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Text="{Binding CurrentSpeed}" FontSize="27" FontWeight="SemiBold"
                                        Foreground="{ThemeResource LmtAccent}" />
@@ -142,9 +154,9 @@
                 </Border>
             </Grid>
 
-            <Border Grid.Row="2" Style="{StaticResource LmtCardBorderStyle}" Padding="18" MinHeight="250">
+            <Border x:Name="IncomingGraph" Visibility="Collapsed" Grid.Row="2" Style="{StaticResource LmtCardBorderStyle}" Padding="18" MinHeight="250">
                 <StackPanel Spacing="8">
-                        <TextBlock Text="Transfer speed" FontWeight="SemiBold" />
+                        <TextBlock Text="Incoming transfer speed" FontWeight="SemiBold" />
                     <TextBlock Text="Client-reported current rate · latest 30 seconds · MB/s"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <lvc:CartesianChart x:Name="SpeedChart"
@@ -165,8 +177,8 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
                         <StackPanel>
-                            <TextBlock Text="Recent transfers" FontWeight="SemiBold" />
-                            <TextBlock Text="Saved session records only. Clearing history never deletes received files."
+                            <TextBlock Text="Receiver history" FontWeight="SemiBold" />
+                            <TextBlock Text="Server sessions. Clearing this list keeps files and Windows reports."
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                        TextWrapping="Wrap" Margin="0,4,0,0" />
                         </StackPanel>

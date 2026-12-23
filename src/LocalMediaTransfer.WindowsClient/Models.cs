@@ -69,14 +69,14 @@ public sealed record NativeTransferProgress(
     int TerminalFiles,
     int TotalFiles,
     double CurrentMBps,
-    TransferFileResult? File);
+    TransferFileResult? File, long ElapsedMs = 0, bool Checking = false);
 
 public sealed record NativeTransferSummary(
     IReadOnlyList<TransferFileResult> Files,
     long AcknowledgedBytes,
     double AverageMBps,
     double PeakMBps,
-    bool Cancelled, long ElapsedMs = 0);
+    bool Cancelled, long ElapsedMs = 0, string RequestId = "", int ChunkBytes = 0, int ParallelFiles = 0);
 
 public sealed class NativeClientException : Exception
 {

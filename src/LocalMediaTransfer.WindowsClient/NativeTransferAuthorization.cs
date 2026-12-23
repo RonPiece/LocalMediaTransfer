@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace LocalMediaTransfer.WindowsClient;
 
 internal sealed record ClientConfiguration(int ChunkSizeBytes, int ParallelFiles);
-internal sealed record TransferApproval(string TransferId, string Token);
+internal sealed record TransferApproval(string TransferId, string Token, string RequestId = "");
 
 internal static class NativeTransferAuthorization
 {
@@ -125,7 +125,7 @@ internal static class NativeTransferAuthorization
                 if (token.Length != 64)
                     throw new NativeClientException("invalid_server_response",
                         "The receiver returned an invalid transfer grant.");
-                return new TransferApproval(transferId, token);
+                return new TransferApproval(transferId, token, requestId);
             }
             if (state != "pending")
                 throw new NativeClientException("invalid_server_response",

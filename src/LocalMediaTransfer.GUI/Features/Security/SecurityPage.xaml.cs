@@ -38,6 +38,8 @@ namespace LocalMediaTransfer.GUI.Features.Security
             if (e.Parameter is MainWindow mainWindow)
             {
                 _mainWindow = mainWindow;
+                mainWindow.ReceiverChanged += RefreshIdentityActions;
+                RefreshIdentityActions();
                 _pipeClient = mainWindow.PipeClient;
                 ViewModel.ApplySecurityState(mainWindow);
                 ViewModel.RebuildConnectionHistory(mainWindow.NetworkLogs);
@@ -57,6 +59,8 @@ namespace LocalMediaTransfer.GUI.Features.Security
 
             if (_mainWindow != null)
             {
+                _mainWindow.ReceiverChanged -= RefreshIdentityActions;
+                HideFingerprint();
                 _mainWindow.NetworkLogs.CollectionChanged -= OnNetworkLogsChanged;
                 if (_pipeClient != null) _pipeClient.ConnectionChanged -= TrustConnectionChanged;
                 if (_pipeClient != null) _pipeClient.TrustedDevicesReceived -= OnTrustedDevicesReceived;
@@ -214,6 +218,29 @@ namespace LocalMediaTransfer.GUI.Features.Security
             }
         }
 
+        private void RefreshIdentityActions()
+        {
+            bool busy = _mainWindow?.TransferBusy == true;
+            ResetIdentityButton.IsEnabled = !_securityActionPending && !busy;
+            ResetHint.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void HideFingerprint()
+        {
+            TlsFingerprintDisplay.Visibility = Visibility.Collapsed;
+            RevealFingerprint.Content = "Show SHA-256 fingerprint";
+        }
+
+        private void RevealFingerprint_Click(object sender, RoutedEventArgs e)
+        {
+            if (TlsFingerprintDisplay.Visibility == Visibility.Visible) HideFingerprint();
+            else
+            {
+                TlsFingerprintDisplay.Visibility = Visibility.Visible;
+                RevealFingerprint.Content = "Hide SHA-256 fingerprint";
+            }
+        }
+
         private void CopyFingerprint_Click(object sender, RoutedEventArgs e) =>
             ViewModel.CopyFingerprint();
 
@@ -246,7 +273,7 @@ namespace LocalMediaTransfer.GUI.Features.Security
         {
             _securityActionPending = false;
             RegenerateTokenButton.IsEnabled = true;
-            ResetIdentityButton.IsEnabled = true;
+            RefreshIdentityActions();
             TrustedDevicesList.IsEnabled = true;
             AutoApproveKnownToggle.IsEnabled = true;
         }

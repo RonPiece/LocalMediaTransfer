@@ -62,7 +62,11 @@
             <NavigationView.MenuItems>
                 <NavigationViewItem Content="Receive" Tag="Receive" Icon="Download" />
                 <NavigationViewItem Content="Send" Tag="Send" Icon="Upload" />
-                <NavigationViewItem Content="Activity" Tag="Activity" Icon="Clock" />
+                <NavigationViewItem Content="Activity" Tag="Activity" Icon="Clock">
+                    <NavigationViewItem.InfoBadge>
+                        <InfoBadge x:Name="LiveBadge" Visibility="Collapsed" AutomationProperties.Name="Transfer in progress"/>
+                    </NavigationViewItem.InfoBadge>
+                </NavigationViewItem>
                 <NavigationViewItem Content="Network" Tag="Network" Icon="Globe" />
                 <NavigationViewItem Content="Security" Tag="Security" Icon="ProtectedDocument" />
             </NavigationView.MenuItems>

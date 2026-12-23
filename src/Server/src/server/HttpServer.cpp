@@ -20,6 +20,7 @@
 
 // Crow HTTP framework (vcpkg)
 #include <crow.h>
+#include <windows.h>
 
 #include <spdlog/spdlog.h>
 #include <nlohmann/json.hpp>
@@ -663,6 +664,13 @@ void HttpServer::setupRoutes(CrowApp& app) {
             // here but still cannot authorize upload routes without a grant.
             response = {{"valid", true}, {"environment", m_runtimeEnvironment},
                 {"scope", "trusted"}};
+            // Only reveal the destination name to an authenticated Windows sender.
+            if (device->clientType == "windows") {
+                wchar_t name[MAX_COMPUTERNAME_LENGTH + 1]{};
+                DWORD length = MAX_COMPUTERNAME_LENGTH + 1;
+                if (GetComputerNameW(name, &length) && length > 0)
+                    response["receiverName"] = std::filesystem::path(name).u8string();
+            }
             res.code = 200;
         } else {
             response = {{"valid", false}, {"error", "Invalid token"},

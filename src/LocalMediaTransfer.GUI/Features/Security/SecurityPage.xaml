@@ -124,12 +124,13 @@
                     <TextBlock Text="HTTPS server identity" FontSize="16" FontWeight="SemiBold" />
                     <TextBlock Text="Native mobile and Windows apps pin this certificate fingerprint. Resetting it revokes every trusted device and requires pairing again."
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
-                    <TextBlock Text="SHA-256 fingerprint" FontSize="12" />
-                    <TextBox x:Name="TlsFingerprintDisplay" Text="{Binding TlsFingerprint, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas" TextWrapping="Wrap" />
+                    <Button x:Name="RevealFingerprint" Content="Show SHA-256 fingerprint" Click="RevealFingerprint_Click"/>
+                    <TextBox x:Name="TlsFingerprintDisplay" Visibility="Collapsed" Text="{Binding TlsFingerprint, Mode=OneWay}" IsReadOnly="True" FontFamily="Consolas" TextWrapping="Wrap" />
                     <TextBlock x:Name="TlsPortsDisplay" Text="{Binding TlsPorts}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <TextBlock x:Name="TlsExpiryDisplay" Text="{Binding TlsExpiry}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <StackPanel x:Name="IdentityActionsPanel" Orientation="Vertical" Spacing="8">
                         <Button Content="Copy fingerprint" Click="CopyFingerprint_Click" />
+                        <TextBlock x:Name="ResetHint" Visibility="Collapsed" Text="Identity reset is locked during transfers." TextWrapping="Wrap"/>
                         <Button x:Name="ResetIdentityButton" Content="Reset server identity" Click="ResetTlsIdentity_Click" />
                     </StackPanel>
                     <InfoBar x:Name="InsecureHttpInfo" IsOpen="{Binding InsecureHttpWarningVisible, Mode=OneWay}" Severity="Warning"

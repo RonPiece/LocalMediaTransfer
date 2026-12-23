@@ -42,7 +42,17 @@ public sealed partial class ReceiverControls : UserControl
         Banner.Message = conflict ? "This window does not control the other receiver." :
             "Check the network log or restart the receiver.";
         Banner.Severity = InfoBarSeverity.Error;
-        Toggle.IsEnabled = busy == null && !conflict;
+        bool locked = !off && _window.TransferBusy;
+        Toggle.IsEnabled = busy == null && !conflict && !locked;
+        if (locked && !Banner.IsOpen)
+        {
+            Banner.IsOpen = true;
+            Banner.Severity = InfoBarSeverity.Informational;
+            Banner.Title = "Transfer in progress";
+            Banner.Message = _window.IsNativeTransferActive
+                ? "Stop and restart are paused. Use Cancel on Send to stop sending."
+                : "Stop and restart are paused while this PC receives files.";
+        }
         Restart.Visibility = off || conflict ? Visibility.Collapsed : Visibility.Visible;
         Restart.IsEnabled = Toggle.IsEnabled;
         Spinner.IsActive = busy != null;
