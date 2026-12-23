@@ -183,7 +183,7 @@ internal static class TestHarness
             await VerifySecondInstanceAsync(context, server);
             await VerifyDistinctTestInstanceAsync(context, server);
             await VerifyDiscoveryAndPairingAsync(context, pipe);
-            await VerifyNativeWindowsTransferAsync(context, pipe);
+            var journalCheck = await VerifyNativeWindowsTransferAsync(context, pipe);
             await VerifyConcurrentSettingsAsync(context);
             await VerifyOneTimeBrowserBootstrapAsync(context, pipe);
 
@@ -205,6 +205,7 @@ internal static class TestHarness
             if (!string.Equals(initialTlsFingerprint, restartedTlsFingerprint, StringComparison.Ordinal))
                 throw new InvalidOperationException("TLS fingerprint changed across server restart.");
             await VerifyPersistenceAsync(context, persistenceHash);
+            await VerifyWindowsJournalAfterRestartAsync(context, journalCheck.Session, journalCheck.Credential);
             await VerifyHistoryPersistenceAsync(context);
             await VerifyHistoryDeletionAsync(context, pipe);
             await VerifyStorageRuntimeFailuresAsync(context, pipe);
@@ -1975,7 +1976,7 @@ internal static class TestHarness
             throw new InvalidOperationException("Malformed first chunks allocated temporary storage.");
     }
 
-    private static async Task VerifyNativeWindowsTransferAsync(
+    private static async Task<(string Session, string Credential)> VerifyNativeWindowsTransferAsync(
         HarnessContext context, PipeConnection pipe)
     {
         Console.WriteLine("Verifying native Windows pairing and scoped transfer grants...");
@@ -2237,7 +2238,7 @@ internal static class TestHarness
         catch (HttpRequestException exception) when (
             exception.StatusCode == HttpStatusCode.Forbidden) { }
 
-        await VerifyThousandFileTransferAsync(http, pipe, context, credential);
+        string journalSession = await VerifyThousandFileTransferAsync(http, pipe, context, credential);
         using (var unauthorizedUnpair = new HttpRequestMessage(HttpMethod.Delete,
             "/native/v1/devices/current"))
         {
@@ -2286,6 +2287,12 @@ internal static class TestHarness
         var afterReceiverRejection = await StartRetryPairingAsync();
         await pipe.SendAcknowledgedCommandAsync("deny_native_pairing",
             afterReceiverRejection.RequestId);
+        var repaired = await StartRetryPairingAsync();
+        string repairedProof = ComputeNativePairingProof(repaired.Credential, repaired.RequestId, repaired.Nonce);
+        using var repairedConfirmation = await http.PostAsJsonAsync(
+            $"/native/v1/pairing/requests/{repaired.RequestId}/confirm", new { proof = repairedProof }, JsonOptions);
+        repairedConfirmation.EnsureSuccessStatusCode();
+        await pipe.SendAcknowledgedCommandAsync("approve_native_pairing", repaired.RequestId);
 
         // The sender computes the display code independently; the receiver never
         // returns it through HTTP. Keep the fingerprint in this computation so a
@@ -2302,14 +2309,37 @@ internal static class TestHarness
                 receiverRejectedPairing.RequestId, afterReceiverRejection.Credential,
                 afterReceiverRejection.Nonce, afterReceiverRejection.RequestId,
                 "Harness Windows sender", "native-harness.bin"]);
+        return (journalSession, repaired.Credential);
     }
 
-    private static async Task VerifyThousandFileTransferAsync(HttpClient http,
+    private static async Task VerifyWindowsJournalAfterRestartAsync(
+        HarnessContext context, string session, string credential)
+    {
+        using var http = CreatePinnedHttpsClient(context);
+        using var inspect = new HttpRequestMessage(HttpMethod.Post, "/native/v2/transfers/stage")
+        {
+            Content = JsonContent.Create(new { operation = "inspect", clientSessionId = session })
+        };
+        inspect.Headers.Add("X-Device-Credential", credential);
+        using var response = await http.SendAsync(inspect);
+        response.EnsureSuccessStatusCode();
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var state = body.RootElement;
+        Assert(state.GetProperty("fileCount").GetInt32() == 1002 &&
+            state.GetProperty("received").GetInt32() == 1 &&
+            state.GetProperty("savedBytes").GetInt64() == 4 &&
+            state.GetProperty("outcome").ValueKind == JsonValueKind.Null,
+            "The receiver lost the partial transfer journal across restart.");
+        Console.WriteLine("Windows transfer manifest and completed-file count survived receiver restart.");
+    }
+
+    private static async Task<string> VerifyThousandFileTransferAsync(HttpClient http,
         PipeConnection pipe, HarnessContext context, string credential)
     {
-        Console.WriteLine("Verifying 1,000-file approved HTTPS transfer and 1,001-file rejection...");
+        Console.WriteLine("Verifying the v1 manifest limit and one v2 approval for 1,001 files...");
         string session = "win-" + Guid.NewGuid().ToString("N");
-        foreach (int count in new[] { 1001, 1000, 102 }) {
+        foreach (var (count, paged) in new[] { (1001, false), (1000, false), (102, false), (1001, true), (1002, true) }) {
+            if (paged) session = "win-" + Guid.NewGuid().ToString("N");
             var files = Enumerable.Range(0, count).Select(index => new {
                 fileId = session + "-" + index.ToString("D4"),
                 name = $"manifest-{count}-{index:D4}.bin", sizeBytes = 4
@@ -2319,8 +2349,41 @@ internal static class TestHarness
                     skipExactDuplicates = false, files = files.Take(count).ToArray() })
             };
             request.Headers.Add("X-Device-Credential", credential);
-            using var response = await http.SendAsync(request);
-            if (count == 1001) {
+            async Task<HttpResponseMessage> StageAsync(object payload)
+            {
+                using var stage = new HttpRequestMessage(HttpMethod.Post, "/native/v2/transfers/stage")
+                    { Content = JsonContent.Create(payload) };
+                stage.Headers.Add("X-Device-Credential", credential);
+                return await http.SendAsync(stage);
+            }
+            var seal = new { operation = "seal", clientSessionId = session };
+            if (paged)
+            {
+                using var draft = await StageAsync(new
+                    { operation = "create", clientSessionId = session, fileCount = count, skipExactDuplicates = false });
+                draft.EnsureSuccessStatusCode();
+                using var incomplete = await StageAsync(seal);
+                AssertEqual(HttpStatusCode.Conflict, incomplete.StatusCode, "An incomplete manifest was sealed.");
+                int offset = 0;
+                foreach (var page in files.Chunk(128))
+                {
+                    var payload = new { operation = "append", clientSessionId = session, offset, files = page };
+                    using var appended = await StageAsync(payload);
+                    appended.EnsureSuccessStatusCode();
+                    if (offset == 0)
+                    {
+                        using var replay = await StageAsync(payload);
+                        replay.EnsureSuccessStatusCode();
+                        using var altered = await StageAsync(new { operation = "append",
+                            clientSessionId = session, offset, files = page.Select(item =>
+                                new { item.fileId, item.name, sizeBytes = item.sizeBytes + 1 }).ToArray() });
+                        AssertEqual(HttpStatusCode.Conflict, altered.StatusCode, "A changed manifest page was accepted.");
+                    }
+                    offset += page.Length;
+                }
+            }
+            using var response = paged ? await StageAsync(seal) : await http.SendAsync(request);
+            if (!paged && count == 1001) {
                 AssertEqual(HttpStatusCode.BadRequest, response.StatusCode, "1,001-file manifest accepted.");
                 continue;
             }
@@ -2329,9 +2392,21 @@ internal static class TestHarness
             string requestId = body.RootElement.GetProperty("requestId").GetString()!;
             string transferId = body.RootElement.GetProperty("transferId").GetString()!;
             JsonElement prompt = await pipe.WaitForTransferMessageAsync("native_transfer_request", requestId);
-            JsonElement names = prompt.GetProperty("fileNames");
-            Assert(names.GetArrayLength() == count && names[count - 1].GetString() == files[^1].name,
-                "The receiver's approval prompt did not include every filename.");
+            if (paged)
+            {
+                using var replay = await StageAsync(seal);
+                using var replayBody = JsonDocument.Parse(await replay.Content.ReadAsStringAsync());
+                Assert(replayBody.RootElement.GetProperty("requestId").GetString() == requestId &&
+                    prompt.GetProperty("fileCount").GetInt32() == count &&
+                    prompt.GetProperty("sampleNames").GetArrayLength() <= 5,
+                    "The paged manifest did not produce one compact approval.");
+            }
+            else
+            {
+                JsonElement names = prompt.GetProperty("fileNames");
+                Assert(names.GetArrayLength() == count && names[count - 1].GetString() == files[^1].name,
+                    "The receiver's approval prompt did not include every filename.");
+            }
             await pipe.SendAcknowledgedCommandAsync("approve_native_transfer", requestId);
             using var statusRequest = new HttpRequestMessage(HttpMethod.Post, $"/native/v1/transfers/requests/{requestId}/status");
             statusRequest.Headers.Add("X-Device-Credential", credential);
@@ -2340,7 +2415,7 @@ internal static class TestHarness
             using var statusBody = JsonDocument.Parse(await status.Content.ReadAsStringAsync());
             string grant = statusBody.RootElement.GetProperty("token").GetString()!;
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
-            int uploaded = count == 102 ? 1 : count;
+            int uploaded = count is 102 or 1002 ? 1 : count;
             for (int index = 0; index < uploaded; ++index) {
                 byte[] content = BitConverter.GetBytes(index);
                 using var upload = new HttpRequestMessage(HttpMethod.Post, "/upload_chunk") { Content = new ByteArrayContent(content) };
@@ -2357,6 +2432,7 @@ internal static class TestHarness
                 byte[] actual = await File.ReadAllBytesAsync(Path.Combine(context.UploadDirectory, files[index].name), deadline.Token);
                 Assert(actual.SequenceEqual(content), "1,000-file transfer returned incorrect bytes.");
             }
+            if (count == 1002) break;
             using var cancel = new HttpRequestMessage(HttpMethod.Post, $"/native/v1/transfers/{transferId}/cancel");
             cancel.Headers.Add("X-Upload-Token", grant);
             string outcome = count == 102 ? "transfer_cancelled" : "transfer_completed";
@@ -2364,6 +2440,16 @@ internal static class TestHarness
             using var ended = await http.SendAsync(cancel);
             ended.EnsureSuccessStatusCode();
             JsonElement result = await pipe.WaitForTransferMessageAsync("native_transfer_result", requestId);
+            if (paged)
+            {
+                var totals = result.GetProperty("totals");
+                Assert(result.GetProperty("outcome").GetString() == "transfer_completed" &&
+                    totals.GetProperty("received").GetInt32() == count &&
+                    totals.GetProperty("savedBytes").GetInt64() == count * 4L &&
+                    result.GetProperty("files").GetArrayLength() == 0,
+                    "The 1,001-file transfer did not produce one compact result.");
+                continue;
+            }
             JsonElement results = result.GetProperty("files");
             string? actualOutcome = result.GetProperty("outcome").GetString();
             int receivedCount = results.EnumerateArray().Count(file => file[1].GetString() == "received");
@@ -2374,8 +2460,9 @@ internal static class TestHarness
                 results[count - 1][1].GetString() == (count == 102 ? "not_received" : "received"),
                 $"Receiver summary for {count} files reported {actualOutcome}, {results.GetArrayLength()} rows and {receivedCount} received. Expected {outcome} and {uploaded} received.");
         }
-        Console.WriteLine("1,000-file transfer verified exact bytes for every file.");
+        Console.WriteLine("1,001 files verified byte-for-byte with one paged approval and one result.");
         await MeasureDuplicateInventoryAsync(context);
+        return session;
     }
 
     private static async Task MeasureDuplicateInventoryAsync(HarnessContext context)

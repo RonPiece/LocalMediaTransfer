@@ -13,6 +13,7 @@
 
 class PairingStore;
 class PipeServer;
+struct sqlite3;
 
 class NativeSessionStore {
 public:
@@ -31,6 +32,7 @@ public:
     void endPairingWindow();
     bool pairingAvailable() const;
     nlohmann::json identity() const;
+    void openTransferJournal(const std::string& dbPath);
 
     Result requestPairing(const nlohmann::json& body, const std::string& ip);
     Result confirmPairing(const std::string& requestId,
@@ -43,6 +45,8 @@ public:
         const std::string& ip);
 
     Result requestTransfer(const nlohmann::json& body,
+        const std::string& credential, const std::string& ip);
+    Result stageTransfer(const nlohmann::json& body,
         const std::string& credential, const std::string& ip);
     Result transferStatus(const std::string& requestId,
         const std::string& credential);
@@ -58,7 +62,8 @@ public:
         const std::string& name, unsigned long long sizeBytes,
         bool skipExactDuplicates);
     void markFileTerminal(const std::string& transferId,
-        const std::string& token, const std::string& fileId, bool skipped);
+        const std::string& token, const std::string& fileId, bool skipped,
+        const std::string& savedName);
     void publishTransferResult(const std::string& transferId,
         const std::string& token, const std::string& outcome);
     bool revokeDevice(const std::string& deviceId);
@@ -79,7 +84,7 @@ private:
         Approved,
         Denied
     };
-    enum class TransferState { Pending, Approved, Denied, Cancelled };
+    enum class TransferState { Draft, Pending, Approved, Denied, Cancelled };
 
     struct PairingRequest {
         std::string requestId;
@@ -111,6 +116,10 @@ private:
         std::string tokenHash;
         bool skipExactDuplicates = true;
         std::vector<TransferFile> files;
+        std::unordered_map<std::string, size_t> fileIndices;
+        size_t expectedFiles = 0;
+        unsigned long long totalBytes = 0;
+        bool paged = false;
         std::chrono::steady_clock::time_point createdAt;
         std::chrono::steady_clock::time_point lastActivity;
         std::chrono::steady_clock::time_point expiresAt;
@@ -130,6 +139,8 @@ private:
     static void appendCanonical(std::string& output,
         const std::string& value);
     void pruneLocked();
+    void submitApprovalLocked(TransferRequest& transfer);
+    void journalSealedManifestLocked(const TransferRequest& transfer);
     void revokeDeviceLocked(const std::string& deviceId);
     bool pairingRateLimitedLocked(const std::string& ip);
     std::optional<std::string> transferTokenLocked(
@@ -142,6 +153,7 @@ private:
     std::string m_environment;
     std::function<std::chrono::steady_clock::time_point()> m_now;
     std::string m_grantMaster;
+    sqlite3* m_transferJournal = nullptr;
     mutable std::mutex m_mutex;
     std::chrono::steady_clock::time_point m_pairingWindowExpiresAt{};
     std::unordered_map<std::string, PairingRequest> m_pairings;

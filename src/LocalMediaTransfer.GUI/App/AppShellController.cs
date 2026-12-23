@@ -273,8 +273,9 @@ namespace LocalMediaTransfer.GUI.AppServices
             {
                 if (IsClosing || _xamlRootProvider() is not { } root) return;
                 var saved = result.Files.Where(file => file.State == "received").ToArray();
-                int skipped = result.Files.Count(file => file.State == "skipped");
-                int remaining = result.Files.Count - saved.Length - skipped;
+                int received = result.Totals?.Received ?? saved.Length;
+                int skipped = result.Totals?.Skipped ?? result.Files.Count(file => file.State == "skipped");
+                int remaining = result.Totals?.NotReceived ?? (result.Files.Count - received - skipped);
                 string title = result.Outcome switch
                 {
                     "transfer_cancelled" => "Incoming transfer canceled",
@@ -282,8 +283,8 @@ namespace LocalMediaTransfer.GUI.AppServices
                     _ when remaining > 0 => "Transfer received with issues",
                     _ => "Transfer received"
                 };
-                string totals = $"From {result.DeviceName}\n{saved.Length:N0} received · {skipped:N0} skipped · {remaining:N0} not received\n" +
-                    $"{TransferResultDialog.FormatSize(saved.Sum(file => file.SizeBytes))} saved";
+                string totals = $"From {result.DeviceName}\n{received:N0} received · {skipped:N0} skipped · {remaining:N0} not received\n" +
+                    $"{TransferResultDialog.FormatSize(result.Totals?.SavedBytes ?? saved.Sum(file => file.SizeBytes))} saved";
                 try
                 {
                     await TransferResultDialog.ShowAsync(root, title, totals,
@@ -293,7 +294,7 @@ namespace LocalMediaTransfer.GUI.AppServices
                             "skipped" => "Skipped (already on this PC)",
                             _ => "Not received"
                         })),
-                        saved.Length == 0 ? null : uploadFolder);
+                        received == 0 ? null : uploadFolder);
                 }
                 catch (Exception exception) { App.LogDiagnostic("Incoming transfer result", exception.Message); }
             });

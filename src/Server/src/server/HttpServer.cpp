@@ -495,6 +495,25 @@ void HttpServer::setupRoutes(CrowApp& app) {
         }
     });
 
+    if (&app == &m_httpsApp && m_runtimeEnvironment == "test") {
+        CROW_ROUTE(app, "/native/v2/transfers/stage").methods("POST"_method)
+        ([this, nativeResponse](const crow::request& req) {
+            if (!m_nativeSessionStore || req.body.size() > 128 * 1024)
+                return nativeResponse(NativeSessionStore::Result{413,
+                    json{{"error", "manifest_page_too_large"}, {"message", "The manifest page is too large."}}});
+            try {
+                return nativeResponse(m_nativeSessionStore->stageTransfer(json::parse(req.body),
+                    req.get_header_value("X-Device-Credential"), req.remote_ip_address));
+            } catch (const json::exception&) {
+                return nativeResponse(NativeSessionStore::Result{400,
+                    json{{"error", "invalid_manifest_page"}, {"message", "The manifest page is invalid."}}});
+            } catch (const std::exception&) {
+                return nativeResponse(NativeSessionStore::Result{503,
+                    json{{"error", "transfer_journal_unavailable"}, {"message", "The receiver could not update the transfer journal."}}});
+            }
+        });
+    }
+
     CROW_ROUTE(app, "/native/v1/transfers/requests/<string>/status")
     .methods("POST"_method)
     ([this, nativeResponse](const crow::request& req, std::string requestId) {
@@ -992,7 +1011,8 @@ void HttpServer::setupRoutes(CrowApp& app) {
                 }
                 results.push_back(std::move(responseFile));
                 if (!nativeTransferId.empty() && action == "skip") {
-                    m_nativeSessionStore->markFileTerminal(nativeTransferId, authorization->credential, id, true);
+                    m_nativeSessionStore->markFileTerminal(nativeTransferId, authorization->credential, id, true,
+                        result.filename);
                 }
             }
             res.code = 200;
@@ -1816,7 +1836,7 @@ void HttpServer::setupRoutes(CrowApp& app) {
                 if (!nativeTransferId.empty()) {
                     m_nativeSessionStore->markFileTerminal(
                         nativeTransferId, authorization->credential, fileId,
-                        finalizeResult.disposition == FileFinalizeDisposition::Duplicate);
+                        finalizeResult.disposition == FileFinalizeDisposition::Duplicate, finalizeResult.filename);
                 }
             }
 

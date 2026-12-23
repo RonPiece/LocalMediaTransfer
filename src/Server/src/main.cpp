@@ -586,6 +586,15 @@ int main(int argc, char* argv[]) {
         auto nativeSessionStore = std::make_shared<NativeSessionStore>(
             pairingStore, pipeServer, serverId, tlsIdentity.fingerprint(),
             runtimeConfig.name);
+        if (runtimeConfig.name == "test") {
+            try {
+                const auto journalDirectory = appData / "history";
+                std::filesystem::create_directories(journalDirectory);
+                nativeSessionStore->openTransferJournal((journalDirectory / "windows-transfers.db").u8string());
+            } catch (const std::exception&) {
+                spdlog::warn("The Windows transfer journal could not be opened");
+            }
+        }
 
         if (benchmarkMode) {
             benchmarkStore = std::make_shared<BenchmarkStore>();

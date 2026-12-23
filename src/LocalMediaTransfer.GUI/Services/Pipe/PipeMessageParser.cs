@@ -236,12 +236,12 @@ namespace LocalMediaTransfer.GUI.Services
         {
             var names = new List<string>();
             int count = PipeValueValidator.NonNegativeInt(
-                data.GetProperty("fileCount").GetInt32(), 1000, "fileCount");
+                data.GetProperty("fileCount").GetInt32(), 10_000, "fileCount");
             bool fullList = data.TryGetProperty("fileNames", out var filenames);
             if (!fullList) filenames = data.GetProperty("sampleNames");
             foreach (JsonElement name in filenames.EnumerateArray())
             {
-                if (names.Count >= count || (!fullList && names.Count >= 5))
+                if (names.Count >= count || names.Count >= (fullList ? 1000 : 5))
                     throw new JsonException("Too many transfer file names.");
                 names.Add(PipeValueValidator.DisplayText(name.GetString() ?? "", 200));
             }
@@ -280,10 +280,21 @@ namespace LocalMediaTransfer.GUI.Services
                     PipeValueValidator.DisplayText(file[0].GetString() ?? "", 200), state,
                     PipeValueValidator.NonNegativeLong(file[2].GetInt64(), long.MaxValue, "sizeBytes")));
             }
+            NativeTransferResultTotals? totals = null;
+            if (data.TryGetProperty("totals", out var aggregate))
+            {
+                totals = new NativeTransferResultTotals(
+                    PipeValueValidator.NonNegativeInt(aggregate.GetProperty("received").GetInt32(), 10_000, "received"),
+                    PipeValueValidator.NonNegativeInt(aggregate.GetProperty("skipped").GetInt32(), 10_000, "skipped"),
+                    PipeValueValidator.NonNegativeInt(aggregate.GetProperty("notReceived").GetInt32(), 10_000, "notReceived"),
+                    PipeValueValidator.NonNegativeLong(aggregate.GetProperty("savedBytes").GetInt64(), long.MaxValue, "savedBytes"));
+                if (totals.Received + totals.Skipped + totals.NotReceived > 10_000)
+                    throw new JsonException("Invalid transfer result totals.");
+            }
             return new NativeTransferResultData(
                 PipeValueValidator.Identifier(data.GetProperty("requestId").GetString() ?? "", 64, "requestId"),
                 PipeValueValidator.DisplayText(data.GetProperty("deviceName").GetString() ?? "", 100),
-                outcome, files);
+                outcome, files, totals);
         }
 
         private static IReadOnlyList<TrustedDeviceData> ParseTrustedDevices(JsonElement data)

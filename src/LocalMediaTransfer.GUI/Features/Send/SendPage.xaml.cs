@@ -442,9 +442,7 @@ public sealed partial class SendPage : Page
             _sources = valid;
             SelectionSummary.Text = $"{picked.Count:N0} selected · {_sources.Count:N0} ready · {FormatBytes(_sources.Sum(file => file.SizeBytes))}";
             ClearFilesButton.IsEnabled = true;
-            SetState(SendState.FileSelection, _sources.Count > TransferLimits.MaxQueuedFiles
-                ? "Files are ready. The receiver will approve each group of up to 1,000 files."
-                : "Files are ready. The receiver must approve this transfer.");
+            SetState(SendState.FileSelection, "Files are ready. The receiver must approve this transfer.");
         }
         catch (Exception exception) { SetError(exception.Message); }
     }
@@ -484,12 +482,6 @@ public sealed partial class SendPage : Page
         var progress = new Progress<NativeTransferProgress>(value =>
         {
             if (!acceptProgress) return;
-            if (value.AwaitingApproval)
-            {
-                SetState(SendState.WaitingForApproval,
-                    $"Waiting for approval for batch {value.BatchNumber:N0} of {value.BatchCount:N0}…");
-                return;
-            }
             SetState(SendState.Uploading,
                 $"Uploading: {value.TerminalFiles}/{value.TotalFiles} files · {value.CurrentMBps:F1} MB/s");
             double filePart = value.TotalFiles == 0 ? 0 :
@@ -515,35 +507,27 @@ public sealed partial class SendPage : Page
             int skipped = summary.Files.Count(file => file.State == TransferFileState.Skipped);
             int failed = summary.Files.Count(file => file.State == TransferFileState.Failed);
             int cancelled = summary.Files.Count(file => file.State == TransferFileState.Cancelled);
-            int notSent = summary.Files.Count(file => file.State == TransferFileState.NotSent);
-            int unconfirmed = summary.Files.Count(file => file.State == TransferFileState.Unconfirmed);
             long completedBytes = _sources.Where(file => completedIds.Contains(file.FileId)).Sum(file => file.SizeBytes);
             string totals = $"{completed.Length:N0} sent · {skipped:N0} skipped · {failed:N0} failed" +
-                (cancelled > 0 ? $" · {cancelled:N0} canceled" : "") +
-                (notSent > 0 ? $" · {notSent:N0} not sent" : "") +
-                (unconfirmed > 0 ? $" · {unconfirmed:N0} unconfirmed" : "");
-            string title = summary.StopCode == "transfer_denied" ? "A later batch was declined" :
-                summary.StopCode is not null ? "Transfer interrupted" : summary.Cancelled ? "Transfer canceled" :
+                (cancelled > 0 ? $" · {cancelled:N0} canceled" : "");
+            string title = summary.Cancelled ? "Transfer canceled" :
                 failed > 0 ? "Transfer completed with issues" : "Transfer complete";
-            if (!summary.Cancelled && summary.StopCode is null) TransferProgress.Value = 100;
+            if (!summary.Cancelled) TransferProgress.Value = 100;
             foreach (var result in summary.Files)
             {
                 if (rowsById.TryGetValue(result.FileId, out int index))
                     _files[index] = _files[index] with { StateText = result.State.ToString() };
             }
             SetState(summary.Cancelled ? SendState.Cancelled :
-                failed > 0 || summary.StopCode is not null ? SendState.Mixed : SendState.Completed, totals);
+                failed > 0 ? SendState.Mixed : SendState.Completed, totals);
             if (XamlRoot is { } root)
                 await TransferResultDialog.ShowAsync(root, title,
-                    $"{totals}\n{FormatBytes(completedBytes)} in completed files\nAverage {summary.AverageMBps:N1} MB/s · Peak {summary.PeakMBps:N1} MB/s" +
-                    (summary.StopMessage is { } reason ? $"\n{reason}" : ""),
+                    $"{totals}\n{FormatBytes(completedBytes)} in completed files\nAverage {summary.AverageMBps:N1} MB/s · Peak {summary.PeakMBps:N1} MB/s",
                     summary.Files.Select(file => $"{file.Name}  ·  " + (file.State switch
                     {
                         TransferFileState.Completed => file.SavedName is { } name && name != file.Name ? $"Sent as {name}" : "Sent",
                         TransferFileState.Skipped => "Skipped (already on receiver)",
                         TransferFileState.Cancelled => "Canceled",
-                        TransferFileState.NotSent => "Not sent",
-                        TransferFileState.Unconfirmed => "Delivery unconfirmed",
                         _ => "Failed"
                     })));
         }
