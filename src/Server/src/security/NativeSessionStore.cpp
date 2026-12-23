@@ -681,7 +681,18 @@ void NativeSessionStore::submitApprovalLocked(TransferRequest& request) {
     // Publish only after the request is addressable by an immediate GUI
     // approval command. The pipe consumer may respond before this HTTP request
     // has returned to the sender.
-    if (m_pipeServer) m_pipeServer->sendNativeTransferRequest(displaySummary);
+    if (!m_pipeServer) return;
+    if (request.paged) {
+        for (size_t start = 0; start < request.files.size(); start += 256) {
+            json page = json::array();
+            for (size_t i = start; i < std::min(start + 256, request.files.size()); ++i)
+                page.push_back(json::array({request.files[i].name, "pending", request.files[i].sizeBytes}));
+            m_pipeServer->sendControlResponse("native_file_page", json{
+                {"requestId", request.requestId}, {"offset", start}, {"files", std::move(page)}
+            }.dump());
+        }
+    }
+    m_pipeServer->sendNativeTransferRequest(displaySummary);
 }
 
 NativeSessionStore::Result NativeSessionStore::stageTransfer(
@@ -954,6 +965,7 @@ void NativeSessionStore::markFileTerminal(
             }
             file.terminal = true;
             file.skipped = skipped;
+            file.savedName = savedName;
         }
     }
     // Keep a completed grant alive until the sender performs authenticated
@@ -987,15 +999,22 @@ void NativeSessionStore::publishTransferResult(
     size_t saved = 0;
     size_t skipped = 0;
     unsigned long long savedBytes = 0;
+    size_t offset = 0;
     for (const auto& file : transfer.files) {
         if (file.terminal && file.skipped) ++skipped;
         if (file.terminal && !file.skipped) { ++saved; savedBytes += file.sizeBytes; }
-        if (transfer.paged) continue;
-        auto displayName = file.name;
+        auto displayName = file.savedName.empty() || file.skipped ? file.name : file.savedName;
         for (auto& ch : displayName) if (static_cast<unsigned char>(ch) < 32) ch = ' ';
         const auto status = !file.terminal ? "not_received" :
             file.skipped ? "skipped" : "received";
         files.push_back(json::array({std::move(displayName), status, file.sizeBytes}));
+        if (transfer.paged && (files.size() == 256 || offset + files.size() == transfer.files.size())) {
+            m_pipeServer->sendControlResponse("native_file_page", json{
+                {"requestId", transfer.requestId}, {"offset", offset}, {"files", files}
+            }.dump());
+            offset += files.size();
+            files.clear();
+        }
     }
     json result{
         {"requestId", transfer.requestId}, {"deviceName", transfer.deviceName},

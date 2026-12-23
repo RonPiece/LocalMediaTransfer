@@ -1127,6 +1127,25 @@ internal static class Program
             received.Files.Select(file => file.State).SequenceEqual(new[] { "received", "skipped", "not_received" }),
             "A cancellation result lost the individual receiver outcomes.");
 
+        var pages = new NativeFilePages();
+        for (int offset = 0; offset < 1001; offset += 256)
+        {
+            var parsed = PipeMessageParser.Parse(JsonSerializer.Serialize(new
+            {
+                type = "native_file_page",
+                data = new { requestId = "test", offset, files = Enumerable.Range(offset, Math.Min(256,1001-offset))
+                    .Select(i => new object[] { $"{i}.jpg", "pending", 7 }) }
+            }));
+            Assert(parsed.Success, "File page rejected");
+            pages.Add((NativeFilePage)parsed.Message!.Payload!);
+        }
+        Assert(pages.Take("test", 1001, true)?[1000].Name == "1000.jpg", "Lost last approval file");
+        pages.Add(new("test", 0, [new("a.zip","received",3)]));
+        pages.Add(new("test", 2, [new("b.zip","received",3)]));
+        Assert(pages.Take("test", 2, false) == null, "Accepted missing file page");
+        pages.Add(new("test", 0, [new("a.zip","received",3)]));
+        Assert(pages.Take("other", 1, false) == null, "Mixed file requests");
+
         PipeParseResult oversized = PipeMessageParser.Parse(JsonSerializer.Serialize(new
         {
             type = "native_transfer_request",

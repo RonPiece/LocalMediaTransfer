@@ -77,7 +77,12 @@
                 </Grid>
             </NavigationView.PaneFooter>
 
-            <Frame x:Name="ContentFrame" />
+            <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                <InfoBar x:Name="ConnectionNotice" Severity="Success" IsClosable="True"
+                         AutomationProperties.LiveSetting="Polite" />
+                <Frame Grid.Row="1" x:Name="ContentFrame" />
+            </Grid>
 
         </NavigationView>
 

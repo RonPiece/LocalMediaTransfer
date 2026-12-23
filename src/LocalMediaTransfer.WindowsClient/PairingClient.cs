@@ -32,7 +32,7 @@ public sealed class PairingClient
         };
     }
 
-    public async Task VerifyReceiverAsync(TrustedReceiver receiver, CancellationToken cancellationToken)
+    public async Task VerifyReceiverAsync(TrustedReceiver receiver, CancellationToken cancellationToken, bool interactive = false)
     {
         using var client = NativeSecurity.CreatePinnedClient(receiver.HttpsBaseUri,
             receiver.CertificateFingerprint);
@@ -47,6 +47,7 @@ public sealed class PairingClient
 
         using var verify = new HttpRequestMessage(HttpMethod.Post, "/verify_token");
         verify.Headers.Add("X-Upload-Token", receiver.Credential);
+        if (interactive) verify.Headers.Add("X-LMT-Interactive", "connect");
         using var response = await SendControlAsync(client, verify, cancellationToken);
         using var verified = await ReadJsonAsync(response, cancellationToken);
         if (verified.RootElement.GetProperty("valid").GetBoolean() != true ||

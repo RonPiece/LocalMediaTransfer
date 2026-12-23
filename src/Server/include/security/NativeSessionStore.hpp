@@ -105,6 +105,7 @@ private:
         unsigned long long sizeBytes = 0;
         bool terminal = false;
         bool skipped = false;
+        std::string savedName;
     };
 
     struct TransferRequest {

@@ -12,8 +12,10 @@ namespace LocalMediaTransfer.GUI.Services
         PairingRequest,
         NativePairingRequest,
         NativePairingComplete,
+        NativeReconnected,
         NativeTransferRequest,
         NativeTransferResult,
+        NativeFilePage,
         TrustedDevices,
         BrowserLinkConsumed,
         CommandResult
@@ -117,12 +119,20 @@ namespace LocalMediaTransfer.GUI.Services
                             SecurityCode = PipeValueValidator.DisplayText(
                                 data.GetProperty("securityCode").GetString() ?? "", 16)
                         })),
+                    "native_reconnected" => PipeParseResult.Parsed(new PipeMessage(
+                        PipeMessageKind.NativeReconnected, PipeValueValidator.DisplayText(
+                            data.GetProperty("deviceName").GetString() ?? "Windows computer", 100))),
                     "native_pairing_complete" => PipeParseResult.Parsed(new PipeMessage(
                         PipeMessageKind.NativePairingComplete, PipeValueValidator.DisplayText(
                             data.GetProperty("deviceName").GetString() ?? "Windows computer", 100))),
                     "native_transfer_request" => PipeParseResult.Parsed(new PipeMessage(
                         PipeMessageKind.NativeTransferRequest,
                         ParseNativeTransferRequest(data))),
+                    "native_file_page" => PipeParseResult.Parsed(new PipeMessage(
+                        PipeMessageKind.NativeFilePage, new NativeFilePage(
+                            PipeValueValidator.Identifier(data.GetProperty("requestId").GetString() ?? "", 64, "requestId"),
+                            PipeValueValidator.NonNegativeInt(data.GetProperty("offset").GetInt32(), 9999, "offset"),
+                            ReadFiles(data, true)))),
                     "native_transfer_result" => PipeParseResult.Parsed(new PipeMessage(
                         PipeMessageKind.NativeTransferResult, ParseNativeTransferResult(data))),
                     "trusted_devices" => PipeParseResult.Parsed(new PipeMessage(
@@ -268,18 +278,29 @@ namespace LocalMediaTransfer.GUI.Services
             string outcome = data.GetProperty("outcome").GetString() ?? "";
             if (outcome is not ("transfer_completed" or "transfer_cancelled" or "transfer_failed"))
                 throw new JsonException("Invalid transfer outcome.");
+            var files = ReadFiles(data, false);
+            return ReadResult(data, outcome, files);
+        }
+
+        private static List<ReceivedTransferFile> ReadFiles(JsonElement data, bool page)
+        {
             var files = new List<ReceivedTransferFile>();
             foreach (JsonElement file in data.GetProperty("files").EnumerateArray())
             {
-                if (files.Count >= 1000 || file.GetArrayLength() != 3)
+                if (files.Count >= (page ? 256 : 1000) || file.GetArrayLength() != 3)
                     throw new JsonException("Invalid transfer result file list.");
                 string state = file[1].GetString() ?? "";
-                if (state is not ("received" or "skipped" or "not_received"))
+                if (!(page && state == "pending") && state is not ("received" or "skipped" or "not_received"))
                     throw new JsonException("Invalid transfer file result.");
                 files.Add(new ReceivedTransferFile(
-                    PipeValueValidator.DisplayText(file[0].GetString() ?? "", 200), state,
+                    PipeValueValidator.DisplayText(file[0].GetString() ?? "", 255), state,
                     PipeValueValidator.NonNegativeLong(file[2].GetInt64(), long.MaxValue, "sizeBytes")));
             }
+            return files;
+        }
+
+        private static NativeTransferResultData ReadResult(JsonElement data, string outcome, List<ReceivedTransferFile> files)
+        {
             NativeTransferResultTotals? totals = null;
             if (data.TryGetProperty("totals", out var aggregate))
             {

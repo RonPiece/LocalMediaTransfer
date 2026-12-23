@@ -652,8 +652,12 @@ void HttpServer::setupRoutes(CrowApp& app) {
             response = {{"valid", true}, {"environment", m_runtimeEnvironment},
                 {"scope", "authenticated"}};
             res.code = 200;
-        } else if (m_pairingStore &&
-            m_pairingStore->findDeviceByCredential(token).has_value()) {
+        } else if (auto device = m_pairingStore ? m_pairingStore->findDeviceByCredential(token) : std::nullopt;
+                   device.has_value()) {
+            if (device->clientType == "windows" && m_pipeServer &&
+                req.get_header_value("X-LMT-Interactive") == "connect") {
+                m_pipeServer->sendControlResponse("native_reconnected", json{{"deviceName", device->name}}.dump());
+            }
             // Native Windows identity credentials can prove remembered trust
             // here but still cannot authorize upload routes without a grant.
             response = {{"valid", true}, {"environment", m_runtimeEnvironment},

@@ -42,6 +42,7 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
             if (e.Parameter is MainWindow mainWindow)
             {
                 _mainWindow = mainWindow;
+                mainWindow.ReceiverChanged += RenderReceiver;
                 _pipeClient = mainWindow.PipeClient;
                 _pipeClient.ConnectionChanged += OnPipeConnectionChanged;
                 _pipeClient.BrowserLinkConsumed += OnBrowserLinkConsumed;
@@ -50,7 +51,9 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
                 
                 // The mobile pairing QR is always available. Browser credentials are
                 // created only by the user's explicit flyout action.
-                _ = RefreshIosPairingAsync(mainWindow);
+                if (_ready && mainWindow.ReceiverStatus == AppShellStatusKind.Running)
+                    _ = RefreshIosPairingAsync(mainWindow);
+                RenderReceiver();
                 if (ViewModel.IsBrowserLinkFresh)
                 {
                     if (ViewModel.MarkBrowserLinkConsumed(
@@ -72,7 +75,10 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
                 _pipeClient.BrowserLinkConsumed -= OnBrowserLinkConsumed;
             }
             if (_mainWindow != null)
+            {
                 _mainWindow.PendingApprovalsChanged -= OnPendingApprovalsChanged;
+                _mainWindow.ReceiverChanged -= RenderReceiver;
+            }
             _browserLinkTimer?.Stop();
         }
 
@@ -105,9 +111,10 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
                 ConnectionModeSelector.SelectedIndex = ViewModel.SelectedConnectionModeIndex;
                 _isUpdatingConnectionMode = false;
 
-                if (!string.IsNullOrWhiteSpace(ViewModel.QrPayload))
+                if (_ready && !string.IsNullOrWhiteSpace(ViewModel.QrPayload))
                 {
-                    QrCodeImage.Source = await QrCodeService.CreateBitmapAsync(ViewModel.QrPayload);
+                    var image = await QrCodeService.CreateBitmapAsync(ViewModel.QrPayload);
+                    if (_ready) QrCodeImage.Source = image;
                 }
             }
             catch (Exception ex)
@@ -120,26 +127,31 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
             }
         }
 
-        private async void RestartServer_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+        private bool _ready;
+        private void RenderReceiver()
         {
-            if (App.MainWindow is MainWindow mainWindow && mainWindow.ServerManager != null)
+            if (_mainWindow is not { } window) return;
+            bool ready = window.ReceiverStatus == AppShellStatusKind.Running && window.ReceiverOperation == null;
+            NearbyReceiverToggle.IsEnabled = ready;
+            BrowserTransferButton.IsEnabled = ready;
+            if (!ready)
             {
-                await ViewModel.RestartServerAsync(mainWindow);
-                await RefreshQrImageAsync();
+                _ready = false;
+                _pairingTimer?.Stop();
+                _isPairingWindowOpen = false;
+                SetPairingControls(false, false);
+                NativeReceiverStatus.Text = "Pairing is unavailable until the receiver is ready.";
+                ViewModel.ExpireBrowserLink("Start the receiver before creating a browser link.");
                 _browserLinkTimer?.Stop();
-                await UpdateBrowserLinkPresentationAsync(refreshQr: false);
+                QrCodeImage.Source = null;
+                _ = UpdateBrowserLinkPresentationAsync(refreshQr: false);
             }
-        }
-
-        private async void StopServer_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
-        {
-            if (App.MainWindow is MainWindow mainWindow && mainWindow.ServerManager != null)
+            else if (!_ready)
             {
-                await ViewModel.StopServerAsync(mainWindow);
-                ViewModel.ExpireBrowserLink(
-                    "The receiver is stopped. Start it before creating a browser link.");
-                _browserLinkTimer?.Stop();
-                await UpdateBrowserLinkPresentationAsync(refreshQr: false);
+                _ready = true;
+                SetPairingControls(false, false);
+                NativeReceiverStatus.Text = "Pairing closed. Saved PCs can reconnect. Open pairing for a new PC.";
+                _ = RefreshIosPairingAsync(window);
             }
         }
 
@@ -385,7 +397,7 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
                 _pairingSecondsRemaining = 0;
                 SetPairingControls(isOpen: false, isBusy: false);
                 NativeReceiverStatus.Text =
-                    "Ready. Windows pairing is closed; every incoming transfer requires approval.";
+                    "Pairing closed. Saved PCs can reconnect. Open pairing for a new PC.";
                 return;
             }
 
@@ -401,7 +413,7 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
             PairWindowsButton.Content = isBusy && !isOpen
                 ? "Opening pairing…"
                 : isOpen ? "Pairing open" : "Pair a Windows computer";
-            PairWindowsButton.IsEnabled = !isOpen && !isBusy;
+            PairWindowsButton.IsEnabled = _ready && !isOpen && !isBusy;
             CloseWindowsPairingButton.Visibility = isOpen
                 ? Visibility.Visible
                 : Visibility.Collapsed;
@@ -417,6 +429,7 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
 
         private void OnPipeConnectionChanged(bool connected) => DispatcherQueue.TryEnqueue(() =>
         {
+            if (!_ready) return;
             if (connected && _isPairingWindowOpen)
             {
                 SetPairingControls(isOpen: true, isBusy: false);
@@ -432,7 +445,7 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
                 SetPairingControls(isOpen: false, isBusy: false);
             }
             NativeReceiverStatus.Text = connected
-                ? "Ready. Windows pairing is closed; every incoming transfer requires approval."
+                ? "Pairing closed. Saved PCs can reconnect. Open pairing for a new PC."
                 : "Not ready. Waiting for the authenticated local receiver service.";
         });
 

@@ -1,6 +1,7 @@
 <Page
     x:Class="LocalMediaTransfer.GUI.Features.Send.SendPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:ui="using:LocalMediaTransfer.GUI.AppServices"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     SizeChanged="Page_SizeChanged">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
@@ -13,9 +14,10 @@
                            TextWrapping="Wrap" />
             </StackPanel>
 
-            <InfoBar x:Name="StatusBar" IsOpen="True" Severity="Informational"
+            <InfoBar x:Name="StatusBar" AutomationProperties.LiveSetting="Polite" IsOpen="True" Severity="Informational"
                      Title="Ready to find a receiver"
                      Message="Both computers must be on the same private network." />
+            <ProgressBar x:Name="ConnectionProgress" Visibility="Collapsed"/>
             <Button x:Name="ResetIdentityButton" Content="Reset sender identity"
                     Click="ResetIdentity_Click" Visibility="Collapsed" HorizontalAlignment="Left" />
 
@@ -44,7 +46,7 @@
                             </DataTemplate>
                         </ListView.ItemTemplate>
                     </ListView>
-                    <Button x:Name="ConnectButton" Content="Pair or connect" Click="Connect_Click"
+                    <Button x:Name="ConnectButton" Style="{StaticResource AccentButtonStyle}" Content="Pair computer" Click="Connect_Click"
                             IsEnabled="False" HorizontalAlignment="Left" />
                 </StackPanel>
             </Border>
@@ -85,16 +87,20 @@
                                             CornerRadius="6"
                                             Padding="10,8">
                                         <Grid ColumnSpacing="12">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                            <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"
-                                                       VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="1" Text="{Binding SizeText}"
-                                                       VerticalAlignment="Center"
-                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                            <TextBlock Grid.Column="2" Text="{Binding StateText}"
-                                                       VerticalAlignment="Center"
-                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                            <Button Grid.Column="3" Content="Remove" Tag="{Binding FileId}"
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <ui:FilePreview/>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                                    <TextBlock Text="{Binding SizeText}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                                    <TextBlock Text="{Binding StateText}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                                </StackPanel>
+                                            </StackPanel>
+                                            <Button Grid.Column="2" Content="Remove" Tag="{Binding FileId}"
                                                     Click="RemoveFile_Click"
                                                     AutomationProperties.Name="Remove selected file" />
                                         </Grid>

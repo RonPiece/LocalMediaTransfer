@@ -2394,6 +2394,7 @@ internal static class TestHarness
             JsonElement prompt = await pipe.WaitForTransferMessageAsync("native_transfer_request", requestId);
             if (paged)
             {
+                await pipe.VerifyFilePagesAsync(requestId, count, "pending");
                 using var replay = await StageAsync(seal);
                 using var replayBody = JsonDocument.Parse(await replay.Content.ReadAsStringAsync());
                 Assert(replayBody.RootElement.GetProperty("requestId").GetString() == requestId &&
@@ -2442,6 +2443,7 @@ internal static class TestHarness
             JsonElement result = await pipe.WaitForTransferMessageAsync("native_transfer_result", requestId);
             if (paged)
             {
+                await pipe.VerifyFilePagesAsync(requestId, count, "received");
                 var totals = result.GetProperty("totals");
                 Assert(result.GetProperty("outcome").GetString() == "transfer_completed" &&
                     totals.GetProperty("received").GetInt32() == count &&
@@ -3627,6 +3629,19 @@ internal sealed class PipeConnection : IAsyncDisposable
         return request;
     }
 
+    public async Task VerifyFilePagesAsync(string requestId, int count, string state)
+    {
+        for (int offset = 0; offset < count; offset += 256)
+        {
+            var page = await WaitForTransferMessageAsync($"{state}-{offset}", requestId);
+            var files = page.GetProperty("files");
+            if (files.GetArrayLength() != Math.Min(256, count - offset) ||
+                files.EnumerateArray().Any(item => item[1].GetString() != state ||
+                    string.IsNullOrEmpty(item[0].GetString())))
+                throw new InvalidOperationException("Incomplete Windows file details.");
+        }
+    }
+
     public Task<JsonElement> WaitForTransferMessageAsync(string type, string id) =>
         _transferMessages.GetOrAdd((type, id), _ => new(TaskCreationOptions.RunContinuationsAsynchronously))
             .Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -3737,9 +3752,11 @@ internal sealed class PipeConnection : IAsyncDisposable
                         _nativePairingRequests.Enqueue(messageData.Clone());
                         _nativePairingRequestReceived.Release();
                     }
-                    else if (messageType is "native_transfer_request" or "native_transfer_result")
+                    else if (messageType is "native_transfer_request" or "native_transfer_result" or "native_file_page")
                     {
                         string id = messageData.GetProperty("requestId").GetString()!;
+                        if (messageType == "native_file_page")
+                            messageType = $"{messageData.GetProperty("files")[0][1].GetString()}-{messageData.GetProperty("offset").GetInt32()}";
                         _transferMessages.GetOrAdd((messageType, id),
                             _ => new(TaskCreationOptions.RunContinuationsAsynchronously))
                             .TrySetResult(messageData.Clone());

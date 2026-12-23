@@ -47,6 +47,38 @@ namespace LocalMediaTransfer.GUI.Services
         public IReadOnlyList<string> FileNames { get; set; } = Array.Empty<string>();
     }
 
+    internal sealed record NativeFilePage(string Id, int Offset, List<ReceivedTransferFile> Files);
+
+    // One ordered stream per pipe. Never mix requests or present partial pages as complete.
+    internal sealed class NativeFilePages
+    {
+        private string? _id;
+        private List<ReceivedTransferFile> _files = new();
+
+        internal void Add(NativeFilePage page)
+        {
+            if (page.Offset == 0) { _id = page.Id; _files = new(); }
+            if (_id != page.Id || page.Offset != _files.Count || page.Files.Count == 0 ||
+                page.Offset + page.Files.Count > 10000)
+            {
+                _id = null;
+                _files.Clear();
+                return;
+            }
+            _files.AddRange(page.Files);
+        }
+
+        internal List<ReceivedTransferFile>? Take(string id, int count, bool pending)
+        {
+            var files = _files;
+            bool complete = id == _id && count == files.Count &&
+                files.TrueForAll(file => (file.State == "pending") == pending);
+            _id = null;
+            _files = new();
+            return complete ? files : null;
+        }
+    }
+
     public sealed record ReceivedTransferFile(string Name, string State, long SizeBytes);
 
     public sealed record NativeTransferResultTotals(int Received, int Skipped, int NotReceived, long SavedBytes);

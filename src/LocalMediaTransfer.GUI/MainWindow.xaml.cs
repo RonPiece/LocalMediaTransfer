@@ -64,6 +64,8 @@ namespace LocalMediaTransfer.GUI
             NavView.DisplayModeChanged += OnNavDisplayModeChanged;
             Closed += MainWindow_Closed;
 
+            PipeClient.NativeReconnected += name => DispatcherQueue.TryEnqueue(() =>
+                NotifyVerified("Saved PC reconnected", $"{name} verified its pairing. No files have been approved."));
             _controller.Start();
             UpdateStatusIndicatorPresentation();
 
@@ -94,9 +96,52 @@ namespace LocalMediaTransfer.GUI
             return _controller.RestartServerAsync(logMessage, suppressDisconnectLog);
         }
 
+        private int _noticeVersion;
+        internal async void NotifyVerified(string title, string message)
+        {
+            int version = ++_noticeVersion;
+            ConnectionNotice.Title = title;
+            ConnectionNotice.Message = message;
+            ConnectionNotice.IsOpen = true;
+            await Task.Delay(5000);
+            if (version == _noticeVersion && !_isForceClosing) ConnectionNotice.IsOpen = false;
+        }
+
+        internal AppShellStatusKind ReceiverStatus => _shellStatus;
+        internal event Action? ReceiverChanged;
+        internal string? ReceiverOperation { get; private set; }
+
+        internal async Task ChangeReceiverAsync(bool restart)
+        {
+            if (ReceiverOperation != null || _shellStatus is AppShellStatusKind.Starting or
+                AppShellStatusKind.Connecting or AppShellStatusKind.Conflict) return;
+
+            bool start = _shellStatus == AppShellStatusKind.Stopped;
+            ReceiverOperation = restart ? "Restarting receiver…" : start ? "Starting receiver…" : "Stopping receiver…";
+            ReceiverChanged?.Invoke();
+            try
+            {
+                if (restart) await RestartServerAsync("Receiver restart requested.", true);
+                else if (start) ServerManager.Start();
+                else await ServerManager.StopAsync();
+                SetShellStatus(restart || start ? AppShellStatusKind.Starting : AppShellStatusKind.Stopped);
+            }
+            catch (Exception ex)
+            {
+                SetShellStatus(AppShellStatusKind.Error);
+                AddNetworkLog("Receiver control failed: " + ex.Message);
+            }
+            finally
+            {
+                ReceiverOperation = null;
+                ReceiverChanged?.Invoke();
+            }
+        }
+
         private void SetShellStatus(AppShellStatusKind status)
         {
             _shellStatus = status;
+            ReceiverChanged?.Invoke();
             switch (status)
             {
                 case AppShellStatusKind.Starting:

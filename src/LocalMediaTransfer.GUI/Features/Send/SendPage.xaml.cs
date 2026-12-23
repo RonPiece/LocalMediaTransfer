@@ -18,7 +18,7 @@ namespace LocalMediaTransfer.GUI.Features.Send;
 public sealed partial class SendPage : Page
 {
     private readonly ObservableCollection<ReceiverItem> _receivers = [];
-    private readonly ObservableCollection<SelectedFileItem> _files = [];
+    private readonly ObservableCollection<TransferRow> _files = [];
     private readonly DiscoveryClient _discovery = new();
     private readonly PairingClient _pairing = new();
     private MainWindow? _window;
@@ -39,6 +39,7 @@ public sealed partial class SendPage : Page
         NavigationCacheMode = NavigationCacheMode.Required;
         ReceiverList.ItemsSource = _receivers;
         FilesList.ItemsSource = _files;
+        FilePreview.AttachReveal(FilesList);
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -46,7 +47,7 @@ public sealed partial class SendPage : Page
         base.OnNavigatedTo(e);
         _isNavigated = true;
         if (e.Parameter is not MainWindow window) return;
-        if (_window is not null && IsTransferActive())
+        if (_window is not null && (IsTransferActive() || _state is SendState.Pairing or SendState.Searching))
         {
             _window.NativeTransferCancellationRequested -= OnNativeTransferCancellationRequested;
             _window.NativeTransferCancellationRequested += OnNativeTransferCancellationRequested;
@@ -63,6 +64,7 @@ public sealed partial class SendPage : Page
 
     private void InitializeSender()
     {
+        _connectedReceiver = null;
         _trustStoreCorrupt = false;
         _identityCorrupt = false;
         _clientId = "";
@@ -87,7 +89,8 @@ public sealed partial class SendPage : Page
         if (!LoadRememberedReceivers()) return;
         SetState(AppSettingsService.NearbySenderDiscoveryConsent
             ? SendState.ReceiverSelected : SendState.Consent,
-            "Choose a remembered receiver, scan nearby, or enter an address manually.");
+            _receivers.Count == 0 ? "Scan nearby or enter an address to find a PC." :
+                $"{_receivers.Count} saved on this PC. No scan has run. Select a PC and reconnect to verify it.");
     }
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -176,12 +179,14 @@ public sealed partial class SendPage : Page
                 trusted.All(saved => saved.ServerId != item.ServerId)))
                 _receivers.Add(ReceiverItem.FromDiscovered(receiver));
 
-            if (_receivers.Count == 0)
+            if (found.Count == 0 && _receivers.Count > 0)
+                SetState(SendState.ReceiverSelected, "No PCs found nearby. Saved PCs are still listed. Reconnect to check availability.");
+            else if (_receivers.Count == 0)
                 SetState(SendState.Error,
                     "No receivers found. Check discovery consent, receiver readiness, private-network firewall access, VPN settings, and guest-network isolation. You can rescan or enter a private IPv4 address manually.");
             else
                 SetState(SendState.ReceiverSelected,
-                    "Remembered receivers are listed first. Select one to continue.");
+                    $"{found.Count} found nearby. Discovery does not connect or approve a transfer.");
         }
         catch (OperationCanceledException) { SetState(SendState.Cancelled, "Scan cancelled."); }
         catch (Exception exception) { ShowReceiverError(exception); }
@@ -243,13 +248,16 @@ public sealed partial class SendPage : Page
     {
         if (_clientId.Length == 0 || _trustStoreCorrupt ||
             _state is SendState.Pairing or SendState.Searching || IsTransferActive()) return;
+        _connectedReceiver = null;
         ReceiverItem? selected = ReceiverList.SelectedItem as ReceiverItem;
+        if (selected == null) SetState(SendState.ReceiverSelected, "Select a receiver to continue.");
         ConnectButton.IsEnabled = selected is not null;
         ForgetButton.IsEnabled = selected?.Trusted is not null;
         if (selected is not null) SetState(SendState.ReceiverSelected,
             selected.IdentityChanged
                 ? "Receiver identity changed. Forget it and pair again; there is no bypass."
-                : "Receiver selected. Connect or pair to continue.");
+                : selected.Trusted != null ? "Saved pairing. Reconnect to verify this receiver."
+                : "New PC. Open pairing on the receiver and compare the codes.");
     }
 
     private async void Connect_Click(object sender, RoutedEventArgs e)
@@ -267,9 +275,11 @@ public sealed partial class SendPage : Page
             SetState(SendState.Pairing, "Checking the saved connection…");
             try
             {
-                await _pairing.VerifyReceiverAsync(selected.Trusted, _activity.Token);
+                await _pairing.VerifyReceiverAsync(selected.Trusted, _activity.Token, interactive: true);
                 _connectedReceiver = selected.Trusted;
-                SetState(SendState.Connected, "Receiver verified. Choose files.");
+                SetState(_sources.Count > 0 ? SendState.FileSelection : SendState.Connected,
+                    $"Verified {selected.DisplayName} using its saved pairing. Each transfer needs approval.");
+                _window?.NotifyVerified("Reconnected", $"{selected.DisplayName} verified your saved pairing.");
             }
             catch (OperationCanceledException) { SetState(SendState.Cancelled, "Connection check canceled."); }
             catch (Exception exception) { await ShowConnectionErrorAsync(exception.Message); }
@@ -314,8 +324,9 @@ public sealed partial class SendPage : Page
             _trustStore!.Upsert(trusted);
             _connectedReceiver = trusted;
             if (!LoadRememberedReceivers()) return;
-            SetState(SendState.Connected,
-                "Paired with an exact certificate pin. Choose files.");
+            ReceiverList.SelectedItem = _receivers.FirstOrDefault(item => item.Trusted?.ServerId == trusted.ServerId);
+            SetState(_sources.Count > 0 ? SendState.FileSelection : SendState.Connected,
+                $"Paired with {trusted.Name}. Each transfer needs approval.");
             if (XamlRoot is { } root) await DialogService.ShowPairingSuccessAsync(root, trusted.Name);
         }
         catch (OperationCanceledException) { SetState(SendState.Cancelled, "Pairing cancelled."); }
@@ -430,13 +441,12 @@ public sealed partial class SendPage : Page
                     TransferSource source = NativeTransferClient.PrepareFiles(
                         [file.Path], session).Single();
                     valid.Add(source);
-                    _files.Add(new SelectedFileItem(source.FileId, source.Name,
-                        FormatBytes(source.SizeBytes), "Ready"));
+                    _files.Add(new TransferRow(source.Name, "Ready", source.Path, source.FileId, FormatBytes(source.SizeBytes)));
                 }
                 catch (NativeClientException exception)
                 {
-                    _files.Add(new SelectedFileItem("failed-" + Guid.NewGuid().ToString("N"),
-                        file.Name, "—", "Failed: " + exception.Message));
+                    _files.Add(new TransferRow(file.Name, "Failed: " + exception.Message, null,
+                        "failed-" + Guid.NewGuid().ToString("N"), "—"));
                 }
             }
             _sources = valid;
@@ -459,13 +469,13 @@ public sealed partial class SendPage : Page
     private void RemoveFile_Click(object sender, RoutedEventArgs e)
     {
         if (IsTransferActive() || sender is not Button { Tag: string fileId }) return;
-        SelectedFileItem? display = _files.FirstOrDefault(item => item.FileId == fileId);
+        TransferRow? display = _files.FirstOrDefault(item => item.FileId == fileId);
         if (display is not null) _files.Remove(display);
         _sources = _sources.Where(item => item.FileId != fileId).ToArray();
         SelectionSummary.Text = _files.Count == 0 ? "No files selected" :
             $"{_files.Count:N0} selected · {_sources.Count:N0} ready · {FormatBytes(_sources.Sum(file => file.SizeBytes))}";
         ClearFilesButton.IsEnabled = _files.Count > 0;
-        SetState(_sources.Count > 0 ? SendState.FileSelection : SendState.Connected,
+        SetState(_connectedReceiver == null ? SendState.ReceiverSelected : _sources.Count > 0 ? SendState.FileSelection : SendState.Connected,
             _sources.Count > 0 ? "Selection updated." : "Choose at least one transferable file.");
     }
 
@@ -522,14 +532,15 @@ public sealed partial class SendPage : Page
                 failed > 0 ? SendState.Mixed : SendState.Completed, totals);
             if (XamlRoot is { } root)
                 await TransferResultDialog.ShowAsync(root, title,
-                    $"{totals}\n{FormatBytes(completedBytes)} in completed files\nAverage {summary.AverageMBps:N1} MB/s · Peak {summary.PeakMBps:N1} MB/s",
-                    summary.Files.Select(file => $"{file.Name}  ·  " + (file.State switch
+                    $"{FormatBytes(completedBytes)} in completed files\nAverage {summary.AverageMBps:N1} MB/s · Peak {summary.PeakMBps:N1} MB/s",
+                    summary.Files.Select(file => new TransferRow(file.Name, file.State switch
                     {
                         TransferFileState.Completed => file.SavedName is { } name && name != file.Name ? $"Sent as {name}" : "Sent",
                         TransferFileState.Skipped => "Skipped (already on receiver)",
                         TransferFileState.Cancelled => "Canceled",
                         _ => "Failed"
-                    })));
+                    }, rowsById.TryGetValue(file.FileId, out var rowIndex) ? _files[rowIndex].LocalPath : null)),
+                    counts: new(completed.Length, skipped, failed, cancelled));
         }
         catch (NativeClientException exception) when (exception.Code == "transfer_denied")
         {
@@ -579,11 +590,18 @@ public sealed partial class SendPage : Page
 
     private void SetState(SendState state, string message)
     {
+        if (state == SendState.Searching) _connectedReceiver = null;
         _state = state;
+        StatusBar.IsOpen = true;
+        ConnectionProgress.Visibility = state is SendState.Searching or SendState.Pairing
+            ? Visibility.Visible : Visibility.Collapsed;
+        ConnectionProgress.IsIndeterminate = ConnectionProgress.Visibility == Visibility.Visible;
+        ConnectButton.Content = ReceiverList.SelectedItem is ReceiverItem { Trusted: not null }
+            ? "Reconnect" : "Pair computer";
         StatusBar.Title = StateTitle(state);
         StatusBar.Message = message;
         StatusBar.Severity = state == SendState.Error ? InfoBarSeverity.Error :
-            state is SendState.Completed ? InfoBarSeverity.Success :
+            state is SendState.Connected or SendState.Completed or SendState.FileSelection ? InfoBarSeverity.Success :
             state is SendState.Mixed or SendState.Cancelled ? InfoBarSeverity.Warning :
             InfoBarSeverity.Informational;
         ProgressText.Text = message;
@@ -648,10 +666,7 @@ public sealed partial class SendPage : Page
 
     private static string FormatBytes(long bytes) => TransferResultDialog.FormatSize(bytes);
 
-    private sealed record SelectedFileItem(string FileId, string Name,
-        string SizeText, string StateText);
-
-    private sealed class ReceiverItem
+    public sealed class ReceiverItem
     {
         private ReceiverItem(DiscoveredReceiver? discovered, TrustedReceiver? trusted,
             bool changed)
@@ -661,7 +676,8 @@ public sealed partial class SendPage : Page
             string address = discovered?.Address ?? trusted?.Address ?? "Unavailable";
             DisplayName = name;
             Details = changed ? $"{address} · Identity changed — pair again" :
-                trusted is not null ? $"{address} · Trusted (certificate pinned)" :
+                trusted is not null ? discovered == null ? $"Saved on this PC  ·  {address}" :
+                    $"Saved and found nearby  ·  {address}" :
                 discovered?.NativeWindows is { PairingAvailable: true }
                     ? $"{address} · Windows pairing is open" :
                 discovered?.SupportsNativeWindows == true

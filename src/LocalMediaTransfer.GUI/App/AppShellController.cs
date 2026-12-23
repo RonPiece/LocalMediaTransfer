@@ -245,7 +245,7 @@ namespace LocalMediaTransfer.GUI.AppServices
                     TextWrapping = TextWrapping.Wrap
                 });
                 if (request.FileNames.Count > 0)
-                    content.Children.Add(TransferResultDialog.FileDetails(request.FileNames,
+                    content.Children.Add(TransferResultDialog.FileDetails(request.FileNames.Select(name => new TransferRow(name, "Awaiting approval")).ToArray(),
                         $"File details ({request.FileNames.Count:N0} of {request.FileCount:N0})"));
                 var dialog = new ContentDialog
                 {
@@ -283,18 +283,18 @@ namespace LocalMediaTransfer.GUI.AppServices
                     _ when remaining > 0 => "Transfer received with issues",
                     _ => "Transfer received"
                 };
-                string totals = $"From {result.DeviceName}\n{received:N0} received · {skipped:N0} skipped · {remaining:N0} not received\n" +
+                string totals = $"From {result.DeviceName}\n" +
                     $"{TransferResultDialog.FormatSize(result.Totals?.SavedBytes ?? saved.Sum(file => file.SizeBytes))} saved";
                 try
                 {
                     await TransferResultDialog.ShowAsync(root, title, totals,
-                        result.Files.Select(file => $"{file.Name}  ·  " + (file.State switch
+                        result.Files.Select(file => TransferRow.Received(file.Name, file.State switch
                         {
                             "received" => $"Received ({TransferResultDialog.FormatSize(file.SizeBytes)})",
                             "skipped" => "Skipped (already on this PC)",
                             _ => "Not received"
-                        })),
-                        received == 0 ? null : uploadFolder);
+                        }, file.State == "received" ? uploadFolder : null)),
+                        received == 0 ? null : uploadFolder, new(received, skipped, remaining), incoming: true);
                 }
                 catch (Exception exception) { App.LogDiagnostic("Incoming transfer result", exception.Message); }
             });

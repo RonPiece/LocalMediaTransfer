@@ -2,6 +2,7 @@
 <Page
     x:Class="LocalMediaTransfer.GUI.Features.Network.NetworkPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:ui="using:LocalMediaTransfer.GUI.AppServices"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
     SizeChanged="Page_SizeChanged">
@@ -136,29 +137,7 @@
                             </Grid>
                         </Grid>
 
-                        <Grid x:Name="NetworkButtonsPanel" RowSpacing="8" ColumnSpacing="8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition x:Name="NetworkButtonsColumn2" Width="0" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Button x:Name="RestartServerBtn"
-                                    Grid.Row="0"
-                                    Grid.Column="0"
-                                    Content="Restart Server"
-                                    HorizontalAlignment="Stretch"
-                                    Click="RestartServer_Click" />
-                            <Button x:Name="StopServerBtn"
-                                    Grid.Row="1"
-                                    Grid.Column="0"
-                                    Content="Stop Server"
-                                    ToolTipService.ToolTip="Stops the server started by this app."
-                                    HorizontalAlignment="Stretch"
-                                    Click="StopServer_Click" />
-                        </Grid>
+                        <ui:ReceiverControls/>
                     </StackPanel>
                 </Border>
             </Grid>

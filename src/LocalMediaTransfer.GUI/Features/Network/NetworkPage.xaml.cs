@@ -25,22 +25,6 @@ namespace LocalMediaTransfer.GUI.Features.Network
         private void CopyNetworkUrl_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) =>
             ViewModel.CopyNetworkUrl();
 
-        private async void RestartServer_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
-        {
-            if (App.MainWindow is MainWindow mainWindow)
-            {
-                await ViewModel.RestartServerAsync(mainWindow);
-            }
-        }
-
-        private async void StopServer_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
-        {
-            if (App.MainWindow is MainWindow mainWindow)
-            {
-                await ViewModel.StopServerAsync(mainWindow);
-            }
-        }
-
         private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
         {
             bool useDesktopLayout = ResponsiveLayoutDecisions.UseDesktopPage(e.NewSize.Width);

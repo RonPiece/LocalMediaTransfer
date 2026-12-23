@@ -17,25 +17,52 @@ internal static class TransferResultDialog
         _ => $"{bytes:N0} B"
     };
 
-    internal static Expander FileDetails(IReadOnlyList<string> rows, string label)
+    internal static Expander FileDetails(IReadOnlyList<TransferRow> rows, string label)
     {
         var list = new ListView
         {
             ItemsSource = rows,
+            ItemTemplate = (DataTemplate)Application.Current.Resources["TransferRowTemplate"],
             SelectionMode = ListViewSelectionMode.None,
             MaxHeight = 232
         };
-        ScrollViewer.SetHorizontalScrollMode(list, ScrollMode.Enabled);
-        ScrollViewer.SetHorizontalScrollBarVisibility(list, ScrollBarVisibility.Auto);
-        return new Expander { Header = label, Content = list, HorizontalAlignment = HorizontalAlignment.Stretch };
+        FilePreview.AttachReveal(list);
+        ScrollViewer.SetHorizontalScrollMode(list, ScrollMode.Disabled);
+        return new Expander { IsExpanded = true, Header = label, Content = list, HorizontalAlignment = HorizontalAlignment.Stretch };
+    }
+
+    internal sealed record Counts(int Completed, int Skipped, int Failed, int Canceled = 0);
+
+    private static Grid SummaryCards(Counts counts, bool incoming)
+    {
+        var grid = new Grid { ColumnSpacing = 6 };
+        void Add(string label, int count, string color)
+        {
+            var panel = new StackPanel { Spacing = 2 };
+            panel.Children.Add(new TextBlock { Text = count.ToString("N0"), FontSize = 22,
+                Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[
+                    count == 0 ? "TextFillColorSecondaryBrush" : color] });
+            panel.Children.Add(new TextBlock { Text = label, FontSize = 12, TextWrapping = TextWrapping.Wrap });
+            var card = new Border { Child = panel, Padding = new Thickness(8), CornerRadius = new CornerRadius(6),
+                Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["ControlFillColorSecondaryBrush"] };
+            Grid.SetColumn(card, grid.ColumnDefinitions.Count);
+            grid.ColumnDefinitions.Add(new ColumnDefinition());
+            grid.Children.Add(card);
+        }
+        Add(incoming ? "Received" : "Sent", counts.Completed, "SystemFillColorSuccessBrush");
+        Add("Skipped", counts.Skipped, "TextFillColorPrimaryBrush");
+        Add(incoming ? "Not received" : "Failed", counts.Failed, "SystemFillColorCriticalBrush");
+        if (counts.Canceled > 0) Add("Canceled", counts.Canceled, "TextFillColorPrimaryBrush");
+        return grid;
     }
 
     internal static async Task ShowAsync(XamlRoot root, string title, string summary,
-        IEnumerable<string> details, string? uploadFolder = null)
+        IEnumerable<TransferRow> details, string? uploadFolder = null, Counts? counts = null, bool incoming = false)
     {
         var rows = details.ToArray();
         var content = new StackPanel { Spacing = 12 };
         content.Children.Add(new TextBlock { Text = summary, TextWrapping = TextWrapping.Wrap });
+        if (counts != null) content.Children.Add(SummaryCards(counts, incoming));
         if (rows.Length > 0)
             content.Children.Add(FileDetails(rows, $"File details ({rows.Length:N0})"));
         var dialog = new ContentDialog
