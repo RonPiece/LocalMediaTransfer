@@ -5,7 +5,7 @@ internal static class PairingNetworkResponses
 {
     public static Task CheckAtLimitAsync()
     {
-        const string identity = """{"serverId":"fixture","environment":"test","pairingAvailable":true}""";
+        const string identity = """{"serverId":"fixture","environment":"test","protocolVersion":1,"pairingAvailable":true}""";
         string body = identity.PadRight(NativeSecurity.MaxControlResponseBytes);
         return ControlResponseServer.RunAsync(IPAddress.Loopback,
             $"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}",
