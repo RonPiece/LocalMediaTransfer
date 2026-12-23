@@ -65,7 +65,8 @@ public:
         const std::string& token, const std::string& fileId, bool skipped,
         const std::string& savedName);
     void publishTransferResult(const std::string& transferId,
-        const std::string& token, const std::string& outcome);
+        const std::string& token, const std::string& outcome,
+        const std::string& timing = {});
     bool revokeDevice(const std::string& deviceId);
     void revokeAll();
 

@@ -40,14 +40,18 @@ public sealed class NativeTransferClient
         return files;
     }
 
+    internal static TransferSource[] BindSelection(IReadOnlyList<TransferSource> sources)
+    {
+        string sessionId = "win-" + NativeSecurity.GenerateHex(16);
+        return sources.Select((file, index) => file with { FileId = $"{sessionId}-{index}" }).ToArray();
+    }
+
     public async Task<NativeTransferSummary> SendSelectionAsync(TrustedReceiver receiver,
         IReadOnlyList<TransferSource> sources, bool skipExactDuplicates,
         IProgress<NativeTransferProgress>? progress, CancellationToken cancellationToken)
     {
-        if (sources.Count <= TransferLimits.MaxQueuedFiles)
-            return await SendAsync(receiver, sources, skipExactDuplicates, progress, cancellationToken);
-        string sessionId = "win-" + NativeSecurity.GenerateHex(16);
-        var prepared = sources.Select((file, index) => file with { FileId = $"{sessionId}-{index}" }).ToArray();
+        // Picker and drop batches have independent local IDs. Bind every send to one fresh grant.
+        var prepared = BindSelection(sources);
         var originalIds = prepared.Zip(sources).ToDictionary(pair => pair.First.FileId, pair => pair.Second.FileId);
         TransferFileResult RestoreId(TransferFileResult file) => file with { FileId = originalIds[file.FileId] };
         var summary = await SendAsync(receiver, prepared, skipExactDuplicates,
@@ -121,6 +125,7 @@ public sealed class NativeTransferClient
             }
             TransferSource[] pending = sources
                 .Where(file => !skipped.Contains(file.FileId)).ToArray();
+            planned = pending.Sum(file => file.SizeBytes);
             await using var displayTimer = new Timer(_ => Report(), null, 1000, 1000);
             await BoundedWorkerPool.RunAsync(pending,
                 Math.Clamp(configuration.ParallelFiles, 1, DefaultParallelFiles),
@@ -165,31 +170,34 @@ public sealed class NativeTransferClient
                 },
                 exception => exception is NativeClientException native && IsSessionFatal(native),
                 cancellationToken);
+            timer.Stop();
             outcome = "transfer_completed";
             return new NativeTransferSummary(sources.Select(file =>
                 results.TryGetValue(file.FileId, out TransferFileResult? result) ? result :
                 new TransferFileResult(file.FileId, file.Name, TransferFileState.Failed,
                     ErrorCode: "not_processed")).ToArray(),
-                rate.AcknowledgedBytes, AverageMediaMBps(), rate.PeakMBps, false);
+                rate.AcknowledgedBytes, AverageMediaMBps(), rate.PeakMBps, false, timer.ElapsedMilliseconds);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            timer.Stop();
             outcome = "transfer_cancelled";
             return new NativeTransferSummary(sources.Select(file =>
                 results.TryGetValue(file.FileId, out TransferFileResult? result) ? result :
                 new TransferFileResult(file.FileId, file.Name, TransferFileState.Cancelled))
-                .ToArray(), rate.AcknowledgedBytes, AverageMediaMBps(), rate.PeakMBps, true);
+                .ToArray(), rate.AcknowledgedBytes, AverageMediaMBps(), rate.PeakMBps, true, timer.ElapsedMilliseconds);
         }
         finally
         {
             try
             {
+                timer.Stop();
                 await telemetry.FinishAsync(outcome);
             }
             finally
             {
                 await NativeTransferAuthorization.BestEffortCancelAsync(client, approval, outcome,
-                    CancellationToken.None);
+                    CancellationToken.None, timer.ElapsedMilliseconds, AverageMediaMBps(), rate.PeakMBps);
             }
         }
     }

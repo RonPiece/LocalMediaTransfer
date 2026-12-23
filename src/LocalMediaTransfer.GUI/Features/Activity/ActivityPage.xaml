@@ -64,10 +64,23 @@
             </Grid.RowDefinitions>
 
             <StackPanel Grid.Row="0" Spacing="4">
-                <TextBlock Text="Activity" Style="{StaticResource LmtHeading}" />
-                <TextBlock Text="Live receiver performance and completed transfer sessions"
+                <Grid>
+                    <TextBlock Text="Activity" Style="{StaticResource LmtHeading}" />
+                    <Button HorizontalAlignment="Right" Content="Windows reports" Click="Reports_Click"
+                            ToolTipService.ToolTip="Open local JSON summaries for sent and received Windows transfers"/>
+                </Grid>
+                <TextBlock Text="Live receiver performance and the last three Windows transfers this session"
                            Style="{StaticResource LmtSectionSubtitleTextStyle}"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <ItemsControl x:Name="WindowsActivity" IsTabStop="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Style="{StaticResource LmtCardBorderStyle}" Padding="14,10" Margin="0,6,0,0">
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap" />
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
             </StackPanel>
 
             <Grid x:Name="MetricsGrid" Grid.Row="1" ColumnSpacing="14" RowSpacing="14">

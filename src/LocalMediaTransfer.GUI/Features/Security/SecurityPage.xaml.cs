@@ -1,4 +1,7 @@
 using System;
+using System.IO;
+using System.Linq;
+using LocalMediaTransfer.WindowsClient;
 using System.Collections.Specialized;
 using LocalMediaTransfer.GUI.AppServices;
 using LocalMediaTransfer.GUI.Models;
@@ -40,7 +43,8 @@ namespace LocalMediaTransfer.GUI.Features.Security
                 ViewModel.RebuildConnectionHistory(mainWindow.NetworkLogs);
                 mainWindow.NetworkLogs.CollectionChanged += OnNetworkLogsChanged;
                 _pipeClient.TrustedDevicesReceived += OnTrustedDevicesReceived;
-                ViewModel.RefreshTrustedDevices(_pipeClient);
+                _pipeClient.ConnectionChanged += TrustConnectionChanged;
+                RefreshPairings();
                 _isInitializing = true;
                 AutoApproveKnownToggle.IsOn = AppSettingsService.AutoApproveKnownDevices;
                 _isInitializing = false;
@@ -54,17 +58,56 @@ namespace LocalMediaTransfer.GUI.Features.Security
             if (_mainWindow != null)
             {
                 _mainWindow.NetworkLogs.CollectionChanged -= OnNetworkLogsChanged;
+                if (_pipeClient != null) _pipeClient.ConnectionChanged -= TrustConnectionChanged;
                 if (_pipeClient != null) _pipeClient.TrustedDevicesReceived -= OnTrustedDevicesReceived;
             }
         }
 
         private void OnTrustedDevicesReceived(System.Collections.Generic.IReadOnlyList<TrustedDeviceData> devices)
         {
-            DispatcherQueue.TryEnqueue(() => ViewModel.ReplaceTrustedDevices(devices));
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                ViewModel.ReplaceTrustedDevices(devices);
+                IncomingHint.Text = devices.Count == 0 ? "No devices are paired to send to this PC." :
+                    $"{devices.Count} paired to send to this PC";
+            });
         }
 
-        private void RefreshDevices_Click(object sender, RoutedEventArgs e) =>
-            ViewModel.RefreshTrustedDevices(_pipeClient);
+        private void RefreshDevices_Click(object sender, RoutedEventArgs e) => RefreshPairings();
+
+        private void TrustConnectionChanged(bool connected) => DispatcherQueue.TryEnqueue(RefreshPairings);
+
+        private void RefreshPairings()
+        {
+            if (_pipeClient?.IsConnected == true)
+            {
+                IncomingHint.Text = "Loading trusted senders…";
+                ViewModel.RefreshTrustedDevices(_pipeClient);
+            }
+            else
+            {
+                ViewModel.TrustedDevices.Clear();
+                IncomingHint.Text = "Start this receiver to see trusted senders.";
+            }
+            try
+            {
+                var profile = ApplicationEnvironment.Current;
+                var store = new TrustedReceiverStore(Path.Combine(profile.DataRoot, "windows-client"), profile.Name);
+                var saved = store.Load().OrderByDescending(item => item.LastSeen)
+                    .Select(item => new TrustedDeviceData
+                    {
+                        DeviceName = item.Name, LastIp = item.Address, ClientType = "windows"
+                    }).ToArray();
+                SavedList.ItemsSource = saved;
+                SavedHint.Text = saved.Length == 0 ? "No destinations saved. Pair a PC from Send." :
+                    "Saved destinations are verified when you reconnect. Select a PC in Send to forget it.";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NativeClientException)
+            {
+                SavedList.ItemsSource = null;
+                SavedHint.Text = "Could not read saved destinations. Open Send to review the saved pairing.";
+            }
+        }
 
         private async void RevokeDevice_Click(object sender, RoutedEventArgs e)
         {

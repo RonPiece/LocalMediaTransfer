@@ -974,7 +974,8 @@ void NativeSessionStore::markFileTerminal(
 }
 
 void NativeSessionStore::publishTransferResult(
-    const std::string& transferId, const std::string& token, const std::string& outcome) {
+    const std::string& transferId, const std::string& token, const std::string& outcome,
+    const std::string& timing) {
     if (!m_pipeServer) return;
     std::lock_guard lock(m_mutex);
     const auto tokenHash = sha256Hex(token);
@@ -1022,6 +1023,9 @@ void NativeSessionStore::publishTransferResult(
     };
     if (transfer.paged) result["totals"] = {{"received", saved}, {"skipped", skipped},
         {"notReceived", transfer.files.size() - saved - skipped}, {"savedBytes", savedBytes}};
+    if (!timing.empty() && timing.size() <= 64 &&
+        timing.find_first_not_of("0123456789,") == std::string::npos)
+        result["timing"] = timing;
     m_pipeServer->sendNativeTransferResult(result.dump());
     item->second.resultPublished = true;
 }

@@ -19,7 +19,24 @@ namespace LocalMediaTransfer.GUI.Features.Network
             InitializeComponent();
             DataContext = ViewModel;
             ConnectionLog.ItemsSource = LogEntries;
-            ViewModel.Refresh((App.MainWindow as MainWindow)?.ServerManager);
+            Loaded += (_, _) =>
+            {
+                if (App.MainWindow is not MainWindow window) return;
+                window.ReceiverChanged += RefreshNetwork;
+                RefreshNetwork();
+            };
+            Unloaded += (_, _) =>
+            {
+                if (App.MainWindow is MainWindow window) window.ReceiverChanged -= RefreshNetwork;
+            };
+        }
+
+        private void RefreshNetwork()
+        {
+            if (App.MainWindow is not MainWindow window) return;
+            ViewModel.Refresh(window.ServerManager);
+            CopyNetworkUrlBtn.IsEnabled = window.ReceiverOperation == null &&
+                window.ReceiverStatus == AppShellStatusKind.Running;
         }
 
         private void CopyNetworkUrl_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) =>

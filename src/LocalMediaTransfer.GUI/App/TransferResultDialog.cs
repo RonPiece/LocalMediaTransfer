@@ -1,3 +1,4 @@
+using static LocalMediaTransfer.GUI.AppServices.TransferReport;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -8,15 +9,6 @@ namespace LocalMediaTransfer.GUI.AppServices;
 
 internal static class TransferResultDialog
 {
-    internal static string FormatSize(long bytes) => bytes switch
-    {
-        >= 1_000_000_000_000 => $"{bytes / 1_000_000_000_000d:N2} TB",
-        >= 1_000_000_000 => $"{bytes / 1_000_000_000d:N2} GB",
-        >= 1_000_000 => $"{bytes / 1_000_000d:N2} MB",
-        >= 1_000 => $"{bytes / 1_000d:N1} KB",
-        _ => $"{bytes:N0} B"
-    };
-
     internal static Expander FileDetails(IReadOnlyList<TransferRow> rows, string label)
     {
         var list = new ListView
@@ -30,8 +22,6 @@ internal static class TransferResultDialog
         ScrollViewer.SetHorizontalScrollMode(list, ScrollMode.Disabled);
         return new Expander { IsExpanded = true, Header = label, Content = list, HorizontalAlignment = HorizontalAlignment.Stretch };
     }
-
-    internal sealed record Counts(int Completed, int Skipped, int Failed, int Canceled = 0);
 
     private static Grid SummaryCards(Counts counts, bool incoming)
     {
@@ -56,13 +46,19 @@ internal static class TransferResultDialog
         return grid;
     }
 
-    internal static async Task ShowAsync(XamlRoot root, string title, string summary,
-        IEnumerable<TransferRow> details, string? uploadFolder = null, Counts? counts = null, bool incoming = false)
+    internal static async Task ShowAsync(XamlRoot? root, string title, string summary,
+        IEnumerable<TransferRow> details, string? uploadFolder = null, Counts? counts = null, bool incoming = false,
+        long? completedBytes = null, Services.TransferTiming? timing = null, long? acknowledgedBytes = null)
     {
+        bool reported = await TransferReports.SaveAsync(incoming, title, counts, completedBytes, timing, acknowledgedBytes: acknowledgedBytes);
+        if (root == null) return;
         var rows = details.ToArray();
         var content = new StackPanel { Spacing = 12 };
         content.Children.Add(new TextBlock { Text = summary, TextWrapping = TextWrapping.Wrap });
         if (counts != null) content.Children.Add(SummaryCards(counts, incoming));
+        if (timing != null || completedBytes.HasValue)
+            content.Children.Add(new TextBlock { Text = TransferReport.Format(timing), TextWrapping = TextWrapping.Wrap });
+        if (!reported) content.Children.Add(new TextBlock { Text = "Could not save the JSON report." });
         if (rows.Length > 0)
             content.Children.Add(FileDetails(rows, $"File details ({rows.Length:N0})"));
         var dialog = new ContentDialog
@@ -71,10 +67,14 @@ internal static class TransferResultDialog
             Title = title,
             Content = content,
             PrimaryButtonText = uploadFolder is null ? "" : "Open receiving folder",
+            SecondaryButtonText = reported ? "Open reports" : "",
             CloseButtonText = "Done",
             DefaultButton = ContentDialogButton.Close
         };
-        if (await DialogService.ShowAsync(dialog) == ContentDialogResult.Primary &&
+        var choice = await DialogService.ShowAsync(dialog);
+        if (choice == ContentDialogResult.Secondary && !TransferReports.Open())
+            await DialogService.ShowMessageAsync(root, "Reports unavailable", "Check folder permissions.");
+        if (choice == ContentDialogResult.Primary &&
             uploadFolder is not null && !ShellLauncherService.TryOpenFolder(uploadFolder))
             await DialogService.ShowMessageAsync(root, "Folder could not be opened", uploadFolder);
     }

@@ -2438,9 +2438,11 @@ internal static class TestHarness
             cancel.Headers.Add("X-Upload-Token", grant);
             string outcome = count == 102 ? "transfer_cancelled" : "transfer_completed";
             cancel.Headers.Add("X-Transfer-Outcome", outcome);
+            cancel.Headers.Add("X-LMT-Timing", "2300,1234000,5000000");
             using var ended = await http.SendAsync(cancel);
             ended.EnsureSuccessStatusCode();
             JsonElement result = await pipe.WaitForTransferMessageAsync("native_transfer_result", requestId);
+            Assert(result.GetProperty("timing").GetString() == "2300,1234000,5000000", "Timing lost on result.");
             if (paged)
             {
                 await pipe.VerifyFilePagesAsync(requestId, count, "received");

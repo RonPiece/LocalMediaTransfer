@@ -16,9 +16,8 @@ Visible file sizes use decimal MB and GB as well.
 - During a transfer, iPhone and Windows show only the rolling current media
   rate.
 - Native Windows outbound progress counts bytes only after successful receiver
-  responses. Its percentage uses terminal files over selected files, so
-  verified duplicates and failures advance completion without pretending they
-  uploaded media bytes.
+  responses. Its percentage uses acknowledged bytes divided by planned
+  upload bytes after duplicate preflight. File counts are shown separately.
 - After completion, summaries and history show whole-transfer average and peak
   media rates.
 - Encoded/request-body throughput is diagnostic data and is not the primary

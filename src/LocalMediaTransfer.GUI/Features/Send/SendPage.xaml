@@ -129,9 +129,15 @@
                                                     <TextBlock Text="{Binding StateText}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                                                 </StackPanel>
                                             </StackPanel>
-                                            <Button Grid.Column="2" Content="Remove" Tag="{Binding FileId}"
+                                            <Button Grid.Column="2" Content="Remove" CornerRadius="6"
+                                                    PointerEntered="Remove_Entered" PointerExited="Remove_Exited" Tag="{Binding FileId}"
                                                     Click="RemoveFile_Click"
-                                                    AutomationProperties.Name="Remove selected file" />
+                                                    AutomationProperties.Name="Remove selected file">
+                                                <Button.Resources>
+                                                    <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#ADE1EE"/>
+                                                    <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#10364A"/>
+                                                </Button.Resources>
+                                            </Button>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
@@ -151,9 +157,11 @@
             <Border x:Name="TransferCard" Style="{StaticResource LmtCardBorderStyle}" Visibility="Collapsed">
                 <StackPanel Spacing="12">
                     <TextBlock x:Name="TransferHeading" FontWeight="SemiBold" FontSize="17" TextWrapping="Wrap"/>
-                    <ProgressBar x:Name="TransferProgress" Minimum="0" Maximum="100" Value="0"
+                    <TextBlock x:Name="Percent" FontSize="30" FontWeight="SemiBold" Foreground="{ThemeResource LmtAccent}"/>
+                    <ProgressBar x:Name="TransferProgress" Height="10" CornerRadius="5" Background="{ThemeResource LmtStroke}"
+                                 Foreground="{ThemeResource LmtAccent}" Minimum="0" Maximum="100" Value="0"
                                  AutomationProperties.Name="Outbound transfer progress"
-                                 AutomationProperties.HelpText="Percentage of selected files completed or skipped"/>
+                                 AutomationProperties.HelpText="Percentage of planned media bytes acknowledged"/>
                     <TextBlock x:Name="ProgressText" TextWrapping="Wrap"/>
                 </StackPanel>
             </Border>

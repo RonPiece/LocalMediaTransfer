@@ -136,7 +136,8 @@ internal static class NativeTransferAuthorization
     }
 
     internal static async Task BestEffortCancelAsync(HttpClient client,
-        TransferApproval approval, string outcome, CancellationToken cancellationToken)
+        TransferApproval approval, string outcome, CancellationToken cancellationToken,
+        long elapsedMs = 0, double average = 0, double peak = 0)
     {
         try
         {
@@ -144,6 +145,9 @@ internal static class NativeTransferAuthorization
                 $"/native/v1/transfers/{approval.TransferId}/cancel");
             request.Headers.Add("X-Upload-Token", approval.Token);
             request.Headers.Add("X-Transfer-Outcome", outcome);
+            // Milliseconds and integer bytes per second avoid locale-specific formatting.
+            request.Headers.Add("X-LMT-Timing", FormattableString.Invariant(
+                $"{elapsedMs},{(long)(average * 1_000_000)},{(long)(peak * 1_000_000)}"));
             using HttpResponseMessage _ = await client.SendAsync(request, cancellationToken);
         }
         catch (Exception exception) when (exception is HttpRequestException or

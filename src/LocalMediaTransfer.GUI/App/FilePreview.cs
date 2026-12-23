@@ -31,6 +31,16 @@ public sealed class FilePreview : Grid
 {
     private static readonly SemaphoreSlim Slots = new(4);
     private readonly FontIcon _icon = new() { FontSize = 22 };
+    private readonly Image _zip = new()
+    {
+        Source = new SvgImageSource(new Uri("ms-appx:///Assets/Devices/archive.svg")), Width = 21, Height = 21,
+        VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0,3,0,0)
+    };
+    private readonly TextBlock _archive = new()
+    {
+        FontSize = 11, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+        VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Center
+    };
     private readonly Image _image = new() { Stretch = Stretch.UniformToFill };
     private int _generation;
     private bool _active;
@@ -41,6 +51,8 @@ public sealed class FilePreview : Grid
         CornerRadius = new CornerRadius(6);
         Background = (Brush)Application.Current.Resources["ControlFillColorSecondaryBrush"];
         Children.Add(_icon);
+        Children.Add(_zip);
+        Children.Add(_archive);
         Children.Add(_image);
         Loaded += (_, _) => { _active = true; Refresh(); };
         Unloaded += (_, _) => { _active = false; };
@@ -53,17 +65,24 @@ public sealed class FilePreview : Grid
         _image.Source = null;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_image, "");
         _icon.Visibility = Visibility.Visible;
+        _zip.Visibility = _archive.Visibility = Visibility.Collapsed;
         if (DataContext is not TransferRow row) return;
         string extension = Path.GetExtension(row.Name).ToLowerInvariant();
         string glyph = extension switch
         {
             ".jpg" or ".jpeg" or ".png" or ".heic" or ".gif" or ".webp" or ".bmp" or ".avif" or ".tif" or ".tiff" => "\uEB9F",
             ".mp4" or ".mov" or ".mkv" or ".avi" or ".webm" or ".m4v" or ".wmv" => "\uE714",
-            ".zip" or ".rar" or ".7z" or ".tar" or ".gz" => "\uF012",
+            ".zip" or ".rar" or ".7z" or ".tar" or ".gz" => "",
             ".mp3" or ".wav" or ".flac" or ".m4a" => "\uE8D6",
             ".pdf" => "\uEA90",
             _ => "\uE8A5"
         };
+        if (glyph.Length == 0)
+        {
+            _icon.Visibility = Visibility.Collapsed;
+            _archive.Text = extension[1..].ToUpperInvariant();
+            _zip.Visibility = _archive.Visibility = Visibility.Visible;
+        }
         _icon.Glyph = glyph;
         ToolTipService.SetToolTip(this, row.Name);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_icon, "Type icon");

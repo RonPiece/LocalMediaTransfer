@@ -241,7 +241,7 @@ namespace LocalMediaTransfer.GUI.AppServices
                 var content = new StackPanel { Spacing = 10 };
                 content.Children.Add(new TextBlock
                 {
-                    Text = $"{request.DeviceName}\n{request.IpAddress}\n\n{request.FileCount:N0} files · {TransferResultDialog.FormatSize(request.TotalBytes)}\n\nApprove only if you expect this transfer.",
+                    Text = $"{request.DeviceName}\n{request.IpAddress}\n\n{request.FileCount:N0} files · {TransferReport.FormatSize(request.TotalBytes)}\n\nApprove only if you expect this transfer.",
                     TextWrapping = TextWrapping.Wrap
                 });
                 if (request.FileNames.Count > 0)
@@ -260,6 +260,8 @@ namespace LocalMediaTransfer.GUI.AppServices
                 PipeCommandAcknowledgement result = approved
                     ? await PipeClient.ApproveNativeTransferAcknowledgedAsync(request.RequestId)
                     : await PipeClient.DenyNativeTransferAcknowledgedAsync(request.RequestId);
+                if (!approved && result.Success)
+                    await TransferReports.SaveAsync(true, "Transfer declined", new(0, 0, request.FileCount), 0, null);
                 AddNetworkLog(result.Success
                     ? $"Incoming Windows transfer {(approved ? "approved" : "denied")}: {request.FileCount} files from {request.DeviceName}"
                     : "Transfer decision was not applied: " + result.Error);
@@ -284,17 +286,18 @@ namespace LocalMediaTransfer.GUI.AppServices
                     _ => "Transfer received"
                 };
                 string totals = $"From {result.DeviceName}\n" +
-                    $"{TransferResultDialog.FormatSize(result.Totals?.SavedBytes ?? saved.Sum(file => file.SizeBytes))} saved";
+                    $"{TransferReport.FormatSize(result.Totals?.SavedBytes ?? saved.Sum(file => file.SizeBytes))} saved";
                 try
                 {
                     await TransferResultDialog.ShowAsync(root, title, totals,
                         result.Files.Select(file => TransferRow.Received(file.Name, file.State switch
                         {
-                            "received" => $"Received ({TransferResultDialog.FormatSize(file.SizeBytes)})",
+                            "received" => $"Received ({TransferReport.FormatSize(file.SizeBytes)})",
                             "skipped" => "Skipped (already on this PC)",
                             _ => "Not received"
                         }, file.State == "received" ? uploadFolder : null)),
-                        received == 0 ? null : uploadFolder, new(received, skipped, remaining), incoming: true);
+                        received == 0 ? null : uploadFolder, new(received, skipped, remaining), incoming: true,
+                        completedBytes: result.Totals?.SavedBytes ?? saved.Sum(file => file.SizeBytes), timing: result.Timing);
                 }
                 catch (Exception exception) { App.LogDiagnostic("Incoming transfer result", exception.Message); }
             });

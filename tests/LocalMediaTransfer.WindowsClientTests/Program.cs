@@ -222,6 +222,12 @@ static Task TransferSourceValidation()
         IReadOnlyList<TransferSource> first = NativeTransferClient.PrepareFiles([path], session);
         Assert(first.Count == 1 && first[0].FileId.StartsWith(session + "-"),
             "File ID is not scoped to the client session.");
+        var second = NativeTransferClient.PrepareFiles([path], "win-" + new string('b', 32));
+        var combined = NativeTransferClient.BindSelection([first[0], second[0]]);
+        var retry = NativeTransferClient.BindSelection(combined);
+        Assert(combined[0].FileId[..36] == combined[1].FileId[..36] &&
+            combined[0].FileId != combined[1].FileId && retry[0].FileId[..36] != combined[0].FileId[..36],
+            "Multiple picker batches need a single fresh transfer session per send.");
         string empty = Path.Combine(root, "empty.bin");
         File.WriteAllBytes(empty, []);
         AssertThrows<NativeClientException>(() =>

@@ -76,7 +76,7 @@ public sealed record NativeTransferSummary(
     long AcknowledgedBytes,
     double AverageMBps,
     double PeakMBps,
-    bool Cancelled);
+    bool Cancelled, long ElapsedMs = 0);
 
 public sealed class NativeClientException : Exception
 {

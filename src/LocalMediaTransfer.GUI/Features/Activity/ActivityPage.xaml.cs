@@ -25,6 +25,7 @@ namespace LocalMediaTransfer.GUI.Features.Activity
         {
             InitializeComponent();
             DataContext = ViewModel;
+            WindowsActivity.ItemsSource = TransferReports.Recent;
             ISeries[] series =
             [
                 new LineSeries<ObservableValue>
@@ -100,6 +101,12 @@ namespace LocalMediaTransfer.GUI.Features.Activity
         private void OnTransferHistoryReceived(
             System.Collections.Generic.IReadOnlyList<TransferHistoryData> sessions) =>
             DispatcherQueue.TryEnqueue(() => ViewModel.ApplyTransferHistory(sessions));
+
+        private async void Reports_Click(object sender, RoutedEventArgs e)
+        {
+            if (!TransferReports.Open())
+                await DialogService.ShowMessageAsync(XamlRoot, "Reports unavailable", "Check folder permissions.");
+        }
 
         private async void ClearHistory_Click(object sender, RoutedEventArgs e)
         {

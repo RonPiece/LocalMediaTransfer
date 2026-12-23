@@ -23,6 +23,9 @@ public enum SendState
 
 public static class SendStateMachine
 {
+    internal static double BytePercent(long acknowledged, long planned) =>
+        planned <= 0 ? 0 : Math.Clamp(100d * acknowledged / planned, 0, 100);
+
     internal static string[] NewPaths(IEnumerable<string> queued, IEnumerable<string> added) =>
         added.Except(queued, StringComparer.OrdinalIgnoreCase).ToArray();
 

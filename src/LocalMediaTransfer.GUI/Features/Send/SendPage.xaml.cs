@@ -528,12 +528,23 @@ public sealed partial class SendPage : Page
     private void ClearFiles_Click(object sender, RoutedEventArgs e)
     {
         if (!CanEditSelection()) return;
+        ClearSelection();
+    }
+
+    private void ClearSelection()
+    {
         _sources = []; _files.Clear();
         SelectionSummary.Text = "No files selected";
         ClearFilesButton.IsEnabled = false;
         SetState(_connectedReceiver is null ? SendState.ReceiverSelected : SendState.Connected,
             "File selection cleared.");
     }
+
+    private void Remove_Entered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) =>
+        ProtectedCursor = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.Hand);
+
+    private void Remove_Exited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) =>
+        ProtectedCursor = null;
 
     private void RemoveFile_Click(object sender, RoutedEventArgs e)
     {
@@ -556,6 +567,7 @@ public sealed partial class SendPage : Page
         if (_window is not null) _window.IsNativeTransferActive = true;
         SetState(SendState.WaitingForApproval, "Waiting for approval on the receiver…");
         TransferProgress.Value = 0;
+        Percent.Text = "Waiting for approval";
         Scroller.ChangeView(null, 0, null, true);
         bool acceptProgress = true;
         var rowsById = _files.Select((file, index) => (file.FileId, index))
@@ -565,9 +577,9 @@ public sealed partial class SendPage : Page
             if (!acceptProgress) return;
             if (_state != SendState.Uploading) SetState(SendState.Uploading, "Sending files");
             TransferHeading.Text = $"Sending to {receiver.Name}  ·  {value.CurrentMBps:F1} MB/s";
-            double filePart = value.TotalFiles == 0 ? 0 :
-                value.TerminalFiles * 100d / value.TotalFiles;
-            TransferProgress.Value = Math.Clamp(filePart, 0, 100);
+            double percent = SendStateMachine.BytePercent(value.AcknowledgedBytes, value.PlannedBytes);
+            TransferProgress.Value = Math.Max(TransferProgress.Value, percent);
+            Percent.Text = $"{Math.Floor(TransferProgress.Value * 10) / 10:N1}%";
             ProgressText.Text = $"{FormatBytes(value.AcknowledgedBytes)} sent of {FormatBytes(value.PlannedBytes)} · {value.TerminalFiles}/{value.TotalFiles} files processed";
             if (value.File is not null)
             {
@@ -601,46 +613,54 @@ public sealed partial class SendPage : Page
             }
             SetState(summary.Cancelled ? SendState.Cancelled :
                 failed > 0 ? SendState.Mixed : SendState.Completed, totals);
-            if (XamlRoot is { } root)
-                await TransferResultDialog.ShowAsync(root, title,
-                    $"{FormatBytes(completedBytes)} in completed files\nAverage {summary.AverageMBps:N1} MB/s · Peak {summary.PeakMBps:N1} MB/s",
-                    summary.Files.Select(file => new TransferRow(file.Name, file.State switch
+            var details = summary.Files.Select(file => new TransferRow(file.Name, file.State switch
                     {
                         TransferFileState.Completed => file.SavedName is { } name && name != file.Name ? $"Sent as {name}" : "Sent",
                         TransferFileState.Skipped => "Skipped (already on receiver)",
                         TransferFileState.Cancelled => "Canceled",
                         _ => "Failed"
-                    }, rowsById.TryGetValue(file.FileId, out var rowIndex) ? _files[rowIndex].LocalPath : null)),
-                    counts: new(completed.Length, skipped, failed, cancelled));
+                    }, rowsById.TryGetValue(file.FileId, out var rowIndex) ? _files[rowIndex].LocalPath : null)).ToArray();
+            if (!summary.Cancelled && failed == 0) ClearSelection();
+            await TransferResultDialog.ShowAsync(XamlRoot ?? _window?.Content?.XamlRoot, title,
+                $"{FormatBytes(completedBytes)} in completed files", details,
+                counts: new(completed.Length, skipped, failed, cancelled), completedBytes: completedBytes,
+                timing: new(summary.ElapsedMs, summary.AverageMBps, summary.PeakMBps),
+                acknowledgedBytes: summary.AcknowledgedBytes);
         }
         catch (NativeClientException exception) when (exception.Code == "transfer_denied")
         {
             acceptProgress = false;
             SetError("The receiver declined the transfer. No files were sent.");
-            if (XamlRoot is { } root)
-                await TransferResultDialog.ShowAsync(root, "Transfer declined",
-                    $"The receiver declined the transfer. 0 of {_sources.Count:N0} files sent.", []);
+            await TransferResultDialog.ShowAsync(XamlRoot ?? _window?.Content?.XamlRoot, "Transfer declined",
+                    $"The receiver declined the transfer. 0 of {_sources.Count:N0} files sent.", [], counts: new(0, 0, 0, _sources.Count), completedBytes: 0);
         }
         catch (NativeClientException exception) when (exception.Code == "credential_rejected")
         {
             acceptProgress = false;
             _connectedReceiver = null;
+            await TransferReports.SaveAsync(false, "Trust revoked", null, null, null, exception.Code);
             await ShowConnectionErrorAsync("Receiver trust was revoked. Your files remain selected; pair again to resend.");
         }
         catch (OperationCanceledException)
         {
             acceptProgress = false;
             SetState(SendState.Cancelled, "Canceled before any files were sent.");
-            if (XamlRoot is { } root)
-                await TransferResultDialog.ShowAsync(root, "Transfer canceled",
-                    $"0 of {_sources.Count:N0} files sent.", []);
+            await TransferResultDialog.ShowAsync(XamlRoot ?? _window?.Content?.XamlRoot, "Transfer canceled",
+                    $"0 of {_sources.Count:N0} files sent.", [], counts: new(0, 0, 0, _sources.Count), completedBytes: 0);
         }
         catch (NativeClientException exception) when (exception.Code == "unsupported_windows_version")
         {
             acceptProgress = false;
+            await TransferReports.SaveAsync(false, "Incompatible receiver", null, null, null, exception.Code);
             await ShowConnectionErrorAsync(exception.Message);
         }
-        catch (Exception exception) { SetError(exception.Message); }
+        catch (Exception exception)
+        {
+            acceptProgress = false;
+            SetError(exception.Message);
+            await TransferReports.SaveAsync(false, "Transfer failed", null, null, null,
+                exception is NativeClientException native ? native.Code : exception.GetType().Name);
+        }
         finally
         {
             acceptProgress = false;
@@ -764,7 +784,7 @@ public sealed partial class SendPage : Page
             new Thickness(20, 20, 20, 24);
     }
 
-    private static string FormatBytes(long bytes) => TransferResultDialog.FormatSize(bytes);
+    private static string FormatBytes(long bytes) => TransferReport.FormatSize(bytes);
 
     public sealed class ReceiverItem
     {

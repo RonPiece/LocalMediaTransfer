@@ -150,20 +150,42 @@
                         </StackPanel>
                         <Button Grid.Column="1" Content="Refresh" Click="RefreshDevices_Click" />
                     </Grid>
-                    <ListView x:Name="TrustedDevicesList" MinHeight="80">
+                    <TextBlock x:Name="IncomingHint" Text="Loading trusted senders…" TextWrapping="Wrap"/>
+                    <ListView x:Name="TrustedDevicesList">
                         <ListView.ItemTemplate>
                             <DataTemplate>
                                 <Grid Padding="8" ColumnSpacing="12">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
-                                    <StackPanel>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                    <Border Style="{StaticResource LmtBadge}">
+                                        <Image Width="28" Height="28" Source="{Binding DeviceIcon}" AutomationProperties.Name="{Binding DeviceTypeText}"/>
+                                    </Border>
+                                    <StackPanel Grid.Column="1">
                                         <TextBlock Text="{Binding DeviceName}" FontWeight="SemiBold" />
                                         <TextBlock Text="{Binding LastIp}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                         <TextBlock Text="{Binding DeviceTypeText}" FontSize="12" TextWrapping="Wrap"
                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                         <TextBlock Text="{Binding LastSeenText}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     </StackPanel>
-                                    <Button Grid.Column="1" Content="Revoke" Tag="{Binding DeviceId}" Click="RevokeDevice_Click" />
+                                    <Button Grid.Column="2" Content="Revoke" Tag="{Binding DeviceId}" Click="RevokeDevice_Click" />
                                 </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    <Border Height="1" Background="{ThemeResource LmtStroke}"/>
+                    <TextBlock Text="Saved Windows receivers" FontSize="16" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="SavedHint" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <ListView x:Name="SavedList" SelectionMode="None">
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Padding="8" Orientation="Horizontal" Spacing="12">
+                                    <Border Style="{StaticResource LmtBadge}">
+                                        <Image Width="28" Height="28" Source="{Binding DeviceIcon}" AutomationProperties.Name="{Binding DeviceTypeText}"/>
+                                    </Border>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding DeviceName}" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding LastIp}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    </StackPanel>
+                                </StackPanel>
                             </DataTemplate>
                         </ListView.ItemTemplate>
                     </ListView>

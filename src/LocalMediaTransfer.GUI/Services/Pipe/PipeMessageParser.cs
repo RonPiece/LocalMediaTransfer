@@ -315,7 +315,8 @@ namespace LocalMediaTransfer.GUI.Services
             return new NativeTransferResultData(
                 PipeValueValidator.Identifier(data.GetProperty("requestId").GetString() ?? "", 64, "requestId"),
                 PipeValueValidator.DisplayText(data.GetProperty("deviceName").GetString() ?? "", 100),
-                outcome, files, totals);
+                outcome, files, totals, data.TryGetProperty("timing", out var value) &&
+                    value.ValueKind == JsonValueKind.String ? TransferTiming.Parse(value.GetString()) : null);
         }
 
         private static IReadOnlyList<TrustedDeviceData> ParseTrustedDevices(JsonElement data)

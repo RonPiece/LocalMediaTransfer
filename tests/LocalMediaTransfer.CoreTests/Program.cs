@@ -1206,6 +1206,19 @@ internal static class Program
 
     private static Task SendStateMachineGatesActions()
     {
+        var json = TransferReport.Serialize(DateTimeOffset.UtcNow, "sent", "Transfer complete",
+            new(2, 1, 0), 2500000000000, new(3400, 25, 31), null, 2500000000000);
+        using var report = System.Text.Json.JsonDocument.Parse(json);
+        var summary = report.RootElement.GetProperty("summary");
+        Assert(summary.GetProperty("size").GetString()!.EndsWith(" TB") &&
+            summary.GetProperty("files").GetProperty("skipped").GetInt32() == 1 &&
+            report.RootElement.GetProperty("diagnostics").GetProperty("timing").GetProperty("elapsedMs").GetInt32() == 3400,
+            "Reports must include readable size, outcome counts and raw timing.");
+        Assert(Math.Abs(SendStateMachine.BytePercent(7490,7590) - 98.682) < .01 &&
+            SendStateMachine.BytePercent(0,0) == 0 && SendStateMachine.BytePercent(101,100) == 100,
+            "Progress must reflect acknowledged bytes.");
+        Assert(TransferTiming.Parse("3200,2500000,4000000")?.AverageMBps == 2.5 &&
+            TransferTiming.Parse("-1,2,3") == null, "Invalid timing conversion.");
         Assert(SendStateMachine.NewPaths(["a.txt"], ["A.txt", "b.txt", "B.txt", "c.txt"])
             .SequenceEqual(new[] { "b.txt", "c.txt" }), "Appending must preserve order and skip duplicate Windows paths.");
         Assert(!SendStateMachine.CanSelectFiles(SendState.WaitingForApproval) &&

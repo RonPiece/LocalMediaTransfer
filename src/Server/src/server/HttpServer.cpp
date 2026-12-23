@@ -536,7 +536,8 @@ void HttpServer::setupRoutes(CrowApp& app) {
             const auto outcome = req.get_header_value("X-Transfer-Outcome");
             if (outcome == "transfer_completed" || outcome == "transfer_cancelled" ||
                 outcome == "transfer_failed") {
-                m_nativeSessionStore->publishTransferResult(transferId, credential, outcome);
+                m_nativeSessionStore->publishTransferResult(transferId, credential, outcome,
+                    req.get_header_value("X-LMT-Timing"));
             }
         }
         return nativeResponse(result);
