@@ -22,7 +22,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("manual pairing rejects an incompatible Windows protocol", () =>
         PairingNetworkResponses.CheckAsync("200 OK", "",
             """{"serverId":"fixture","environment":"test","protocolVersion":2,"pairingAvailable":true}""",
-            "unsupported_windows_version")),
+            "unsupported_windows_version", recoveryText: "Check for updates")),
     ("pairing bounds a declared oversized identity reply", () =>
         PairingNetworkResponses.CheckAsync("200 OK",
             $"Content-Length: {NativeSecurity.MaxControlResponseBytes + 1}\r\n", "",

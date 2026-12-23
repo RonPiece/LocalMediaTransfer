@@ -19,7 +19,7 @@ internal static class PairingNetworkResponses
     }
 
     public static Task CheckAsync(string status, string headers, string body,
-        string expectedCode, bool startPairing = false) =>
+        string expectedCode, bool startPairing = false, string recoveryText = "try again") =>
         ControlResponseServer.RunAsync(IPAddress.Loopback,
             $"HTTP/1.1 {status}\r\n{headers}Connection: close\r\n\r\n{body}",
             async (endpoint, cancellationToken) =>
@@ -44,8 +44,8 @@ internal static class PairingNetworkResponses
                 }
                 catch (NativeClientException exception) when (exception.Code == expectedCode)
                 {
-                    if (!exception.Message.Contains("try again", StringComparison.Ordinal))
-                        throw new InvalidOperationException("The sender error did not explain how to retry.");
+                    if (!exception.Message.Contains(recoveryText, StringComparison.Ordinal))
+                        throw new InvalidOperationException("The sender error omitted the expected recovery action.");
                 }
             });
 }
