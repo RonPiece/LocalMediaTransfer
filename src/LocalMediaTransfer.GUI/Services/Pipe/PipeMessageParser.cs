@@ -11,6 +11,7 @@ namespace LocalMediaTransfer.GUI.Services
         TransferHistory,
         PairingRequest,
         NativePairingRequest,
+        NativePairingComplete,
         NativeTransferRequest,
         NativeTransferResult,
         TrustedDevices,
@@ -116,6 +117,9 @@ namespace LocalMediaTransfer.GUI.Services
                             SecurityCode = PipeValueValidator.DisplayText(
                                 data.GetProperty("securityCode").GetString() ?? "", 16)
                         })),
+                    "native_pairing_complete" => PipeParseResult.Parsed(new PipeMessage(
+                        PipeMessageKind.NativePairingComplete, PipeValueValidator.DisplayText(
+                            data.GetProperty("deviceName").GetString() ?? "Windows computer", 100))),
                     "native_transfer_request" => PipeParseResult.Parsed(new PipeMessage(
                         PipeMessageKind.NativeTransferRequest,
                         ParseNativeTransferRequest(data))),

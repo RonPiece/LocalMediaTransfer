@@ -50,6 +50,7 @@ public:
     void sendTransferHistory(const std::string& sessionsJson);
     void sendPairingRequest(const std::string& requestJson);
     void sendNativePairingRequest(const std::string& requestJson);
+    void sendNativePairingComplete(const std::string& deviceName);
     void sendNativeTransferRequest(const std::string& requestJson);
     void sendNativeTransferResult(const std::string& resultJson);
     void sendTrustedDevices(const std::string& devicesJson);

@@ -20,6 +20,14 @@ namespace LocalMediaTransfer.GUI.Features.About
                 : $"Desktop and server version {version.Major}.{version.Minor}.{version.Build}";
         }
 
+        private async void CheckForUpdates_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Button button || XamlRoot is not { } root) return;
+            button.IsEnabled = false;
+            try { await WindowsUpdateCheck.ShowAsync(root); }
+            finally { button.IsEnabled = true; }
+        }
+
         private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
         {
             bool useDesktopLayout = ResponsiveLayoutDecisions.UseDesktopPage(e.NewSize.Width);

@@ -13,6 +13,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("discovery skips virtual adapters and shares physical scan budget", DiscoveryAdapterSelection),
     ("transfer source limits and stable IDs", TransferSourceValidation),
     ("maximum native selection uses bounded cancellable workers", BoundedNativeSelection),
+    ("large Windows selections preserve results when a later batch is declined", LargeSelection),
     ("retry classification", RetryClassification),
     ("invalid certificate pins fail before transport", InvalidCertificatePin),
     ("pinned TLS stalled body cancels", () => PinnedNetworkCancellation.RunAsync(false)),
@@ -55,6 +56,31 @@ foreach (var test in tests)
 }
 Console.WriteLine($"WindowsClient tests: {tests.Length - failed} passed, {failed} failed");
 return failed == 0 ? 0 : 1;
+
+static async Task LargeSelection()
+{
+    var sources = Enumerable.Range(0, 2101)
+        .Select(index => new TransferSource($"id-{index}", "", $"file-{index}", 4)).ToArray();
+    var batchIds = new HashSet<string>();
+    var batches = new List<int>();
+    var result = await NativeTransferClient.SendSelectionCoreAsync(sources,
+        (batch, _, _) =>
+        {
+            batches.Add(batch.Count);
+            Assert(batchIds.Add(batch[0].FileId[..36]), "Windows approval ID was reused.");
+            if (batches.Count == 2) throw new NativeClientException("transfer_denied", "Declined.");
+            return Task.FromResult(new NativeTransferSummary(
+                batch.Select(file => new TransferFileResult(file.FileId, file.Name, TransferFileState.Completed)).ToArray(),
+                4000, 5, 6, false));
+        }, null, CancellationToken.None);
+    Assert(batches.SequenceEqual(new[] { 1000, 1000 }), "The sender continued after a denied batch.");
+    Assert(result.Files.Select(file => file.FileId).SequenceEqual(sources.Select(file => file.FileId)),
+        "Batch results did not map back to the selected rows.");
+    Assert(result.Files.Take(1000).All(file => file.State == TransferFileState.Completed) &&
+        result.Files.Skip(1000).All(file => file.State == TransferFileState.NotSent) &&
+        result.StopCode == "transfer_denied" && result.AcknowledgedBytes == 4000,
+        "The selection summary lost the earlier batch or marked unsent files incorrectly.");
+}
 
 static Task ChunkCapacity()
 {

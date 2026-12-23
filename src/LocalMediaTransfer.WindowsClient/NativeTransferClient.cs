@@ -7,6 +7,7 @@ namespace LocalMediaTransfer.WindowsClient;
 public sealed class NativeTransferClient
 {
     private const int DefaultParallelFiles = 6;
+    public const int MaxSelectionFiles = 10_000;
 
     public static long MaximumFileBytes(int chunkSizeBytes)
     {
@@ -37,6 +38,90 @@ public sealed class NativeTransferClient
                 NativeSecurity.GenerateHex(8), info.FullName, info.Name, info.Length));
         }
         return files;
+    }
+
+    public Task<NativeTransferSummary> SendSelectionAsync(TrustedReceiver receiver,
+        IReadOnlyList<TransferSource> sources, bool skipExactDuplicates,
+        IProgress<NativeTransferProgress>? progress, CancellationToken cancellationToken) =>
+        SendSelectionCoreAsync(sources, (batch, batchProgress, token) =>
+            SendAsync(receiver, batch, skipExactDuplicates, batchProgress, token), progress, cancellationToken);
+
+    internal static async Task<NativeTransferSummary> SendSelectionCoreAsync(
+        IReadOnlyList<TransferSource> sources,
+        Func<IReadOnlyList<TransferSource>, IProgress<NativeTransferProgress>?, CancellationToken, Task<NativeTransferSummary>> sendBatch,
+        IProgress<NativeTransferProgress>? progress, CancellationToken cancellationToken)
+    {
+        if (sources.Count > MaxSelectionFiles)
+            throw new NativeClientException("invalid_file_count", "Select no more than 10,000 files.");
+        if (sources.Count <= TransferLimits.MaxQueuedFiles)
+            return await sendBatch(sources, progress, cancellationToken);
+
+        var batches = sources.Chunk(TransferLimits.MaxQueuedFiles).ToArray();
+        var results = new List<TransferFileResult>(sources.Count);
+        long planned = sources.Sum(file => file.SizeBytes);
+        long acknowledged = 0;
+        double peak = 0;
+        double measuredSeconds = 0;
+        bool cancelled = false;
+        string? stopCode = null;
+        string? stopMessage = null;
+        for (int index = 0; index < batches.Length; index++)
+        {
+            var originals = batches[index];
+            int batchNumber = index + 1;
+            int processed = results.Count;
+            long priorBytes = acknowledged;
+            string prefix = "win-" + NativeSecurity.GenerateHex(16);
+            var batch = originals.Select((source, ordinal) =>
+                source with { FileId = $"{prefix}-{ordinal}" }).ToArray();
+            var originalIds = batch.Zip(originals).ToDictionary(pair => pair.First.FileId, pair => pair.Second.FileId);
+            TransferFileResult RestoreId(TransferFileResult file) => file with { FileId = originalIds[file.FileId] };
+            progress?.Report(new(priorBytes, planned, processed, sources.Count, 0, null,
+                batchNumber, batches.Length, AwaitingApproval: true));
+            try
+            {
+                var batchProgress = new InlineProgress(value => progress?.Report(value with
+                {
+                    AcknowledgedBytes = priorBytes + value.AcknowledgedBytes,
+                    PlannedBytes = planned,
+                    TerminalFiles = processed + value.TerminalFiles,
+                    TotalFiles = sources.Count,
+                    File = value.File is null ? null : RestoreId(value.File),
+                    BatchNumber = batchNumber,
+                    BatchCount = batches.Length
+                }));
+                cancellationToken.ThrowIfCancellationRequested();
+                var summary = await sendBatch(batch, batchProgress, cancellationToken);
+                results.AddRange(summary.Files.Select(RestoreId));
+                acknowledged += summary.AcknowledgedBytes;
+                peak = Math.Max(peak, summary.PeakMBps);
+                if (summary.AverageMBps > 0) measuredSeconds += summary.AcknowledgedBytes / (summary.AverageMBps * 1_000_000d);
+                if (summary.Cancelled) { cancelled = true; break; }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                cancelled = true;
+                break;
+            }
+            catch (NativeClientException exception) when (results.Count > 0)
+            {
+                stopCode = exception.Code;
+                stopMessage = exception.Message;
+                if (exception.Code is not ("transfer_denied" or "transfer_approval_expired" or "credential_rejected"))
+                    results.AddRange(originals.Select(file =>
+                        new TransferFileResult(file.FileId, file.Name, TransferFileState.Unconfirmed)));
+                break;
+            }
+        }
+        results.AddRange(sources.Skip(results.Count).Select(file =>
+            new TransferFileResult(file.FileId, file.Name, TransferFileState.NotSent)));
+        return new(results, acknowledged, measuredSeconds > 0 ? acknowledged / measuredSeconds / 1_000_000d : 0,
+            peak, cancelled, stopCode, stopMessage);
+    }
+
+    private sealed class InlineProgress(Action<NativeTransferProgress> report) : IProgress<NativeTransferProgress>
+    {
+        public void Report(NativeTransferProgress value) => report(value);
     }
 
     public async Task<NativeTransferSummary> SendAsync(TrustedReceiver receiver,

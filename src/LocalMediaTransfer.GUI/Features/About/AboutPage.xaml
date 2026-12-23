@@ -48,6 +48,7 @@
                     <TextBlock x:Name="VersionText"
                                Text="Version 2.0.0"
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Button Content="Check for updates" Click="CheckForUpdates_Click" />
                     <TextBlock TextWrapping="WrapWholeWords"
                                Text="Transfer photos, videos, and other files directly between devices on your local network. Send from the mobile app or a web browser to this Windows computer without a cloud account." />
                 </StackPanel>

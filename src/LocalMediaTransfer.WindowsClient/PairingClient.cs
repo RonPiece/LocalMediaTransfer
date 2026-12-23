@@ -26,10 +26,42 @@ public sealed class PairingClient
         {
             ServerId = RequiredString(root, "serverId"),
             AdvertisedCertificateFingerprint = fingerprint,
-            NativeWindows = new NativeCapability(1,
+            NativeWindows = new NativeCapability(ReadProtocolVersion(root),
                 root.TryGetProperty("pairingAvailable", out JsonElement available) &&
                 available.ValueKind == JsonValueKind.True)
         };
+    }
+
+    public async Task VerifyReceiverAsync(TrustedReceiver receiver, CancellationToken cancellationToken)
+    {
+        using var client = NativeSecurity.CreatePinnedClient(receiver.HttpsBaseUri,
+            receiver.CertificateFingerprint);
+        using var identityRequest = new HttpRequestMessage(HttpMethod.Get, "/native/v1/identity");
+        using var identityReply = await SendControlAsync(client, identityRequest, cancellationToken);
+        using var identity = await ReadJsonAsync(identityReply, cancellationToken);
+        var root = identity.RootElement;
+        if (RequiredString(root, "environment") != receiver.Environment ||
+            RequiredString(root, "serverId") != receiver.ServerId)
+            throw new NativeClientException("receiver_identity_changed", "This is a different receiver. Pair again.");
+        ReadProtocolVersion(root);
+
+        using var verify = new HttpRequestMessage(HttpMethod.Post, "/verify_token");
+        verify.Headers.Add("X-Upload-Token", receiver.Credential);
+        using var response = await SendControlAsync(client, verify, cancellationToken);
+        using var verified = await ReadJsonAsync(response, cancellationToken);
+        if (verified.RootElement.GetProperty("valid").GetBoolean() != true ||
+            RequiredString(verified.RootElement, "scope") != "trusted" ||
+            RequiredString(verified.RootElement, "environment") != receiver.Environment)
+            throw new NativeClientException("credential_rejected", "This PC is no longer trusted. Pair again.");
+    }
+
+    private static int ReadProtocolVersion(JsonElement identity)
+    {
+        if (!identity.TryGetProperty("protocolVersion", out var value) ||
+            value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var version) || version != 1)
+            throw new NativeClientException("unsupported_windows_version",
+                "This receiver uses an incompatible Windows transfer protocol. Check for updates on both PCs.");
+        return version;
     }
 
     public async Task<PairingSession> StartAsync(DiscoveredReceiver receiver,

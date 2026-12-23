@@ -377,6 +377,12 @@ void PipeServer::sendNativePairingRequest(const std::string& requestJson) {
     } catch (...) {}
 }
 
+void PipeServer::sendNativePairingComplete(const std::string& deviceName) {
+    sendMessage("native_pairing_complete", json{
+        {"type", "native_pairing_complete"}, {"data", {{"deviceName", deviceName}}}
+    }.dump());
+}
+
 void PipeServer::sendNativeTransferRequest(const std::string& requestJson) {
     try {
         sendMessage("native_transfer_request", json{

@@ -104,6 +104,7 @@ namespace LocalMediaTransfer.GUI.AppServices
             PipeClient.LogReceived += OnPipeLogReceived;
             PipeClient.PairingRequested += OnPairingRequested;
             PipeClient.NativePairingRequested += OnNativePairingRequested;
+            PipeClient.NativePairingCompleted += OnNativePairingCompleted;
             PipeClient.NativeTransferRequested += OnNativeTransferRequested;
             PipeClient.NativeTransferResultReceived += OnNativeTransferResult;
         }
@@ -172,6 +173,7 @@ namespace LocalMediaTransfer.GUI.AppServices
                 PipeClient.LogReceived -= OnPipeLogReceived;
                 PipeClient.PairingRequested -= OnPairingRequested;
                 PipeClient.NativePairingRequested -= OnNativePairingRequested;
+                PipeClient.NativePairingCompleted -= OnNativePairingCompleted;
                 PipeClient.NativeTransferRequested -= OnNativeTransferRequested;
                 PipeClient.NativeTransferResultReceived -= OnNativeTransferResult;
                 _isSubscribed = false;
@@ -220,6 +222,16 @@ namespace LocalMediaTransfer.GUI.AppServices
                     ? $"Windows pairing {(approved ? "code confirmed" : "denied")}: {request.DeviceName} ({request.IpAddress})"
                     : "Windows pairing decision was not applied: " + result.Error);
             }, () => PipeClient.DenyNativePairingAcknowledgedAsync(request.RequestId));
+        }
+
+        private void OnNativePairingCompleted(string deviceName)
+        {
+            _dispatcherQueue.TryEnqueue(async () =>
+            {
+                if (IsClosing || _xamlRootProvider() is not { } root) return;
+                try { await DialogService.ShowPairingSuccessAsync(root, deviceName); }
+                catch (Exception exception) { App.LogDiagnostic("Windows pairing confirmation", exception.Message); }
+            });
         }
 
         private void OnNativeTransferRequested(NativeTransferRequestData request)

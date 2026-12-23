@@ -234,7 +234,8 @@ public sealed partial class SendPage : Page
             SetState(SendState.ReceiverSelected,
                 "Manual address verified. Pairing and certificate verification are still required.");
         }
-        catch (Exception exception) { ShowReceiverError(exception); }
+        catch (OperationCanceledException) { SetState(SendState.Cancelled, "Receiver check canceled."); }
+        catch (Exception exception) { await ShowConnectionErrorAsync(exception.Message); }
     }
 
     private void ReceiverList_SelectionChanged(object sender,
@@ -254,25 +255,29 @@ public sealed partial class SendPage : Page
     private async void Connect_Click(object sender, RoutedEventArgs e)
     {
         if (ReceiverList.SelectedItem is not ReceiverItem selected) return;
+        _connectedReceiver = null;
         if (selected.IdentityChanged)
         {
-            SetError("The receiver certificate fingerprint changed. Forget this receiver and pair again.");
+            await ShowConnectionErrorAsync("The receiver identity changed. Forget this receiver and pair again.");
             return;
         }
         if (selected.Trusted is not null)
         {
-            _connectedReceiver = selected.Trusted;
-            SetState(SendState.Connected, "Connected with a pinned receiver identity. Choose files.");
+            _activity?.Cancel(); _activity = new CancellationTokenSource();
+            SetState(SendState.Pairing, "Checking the saved connection…");
+            try
+            {
+                await _pairing.VerifyReceiverAsync(selected.Trusted, _activity.Token);
+                _connectedReceiver = selected.Trusted;
+                SetState(SendState.Connected, "Receiver verified. Choose files.");
+            }
+            catch (OperationCanceledException) { SetState(SendState.Cancelled, "Connection check canceled."); }
+            catch (Exception exception) { await ShowConnectionErrorAsync(exception.Message); }
             return;
         }
-        if (selected.Discovered?.SupportsNativeWindows != true)
+        if (selected.Discovered?.NativeWindows is null)
         {
-            SetError("This receiver does not support native Windows transfer. Use Browser transfer on its Receive page.");
-            return;
-        }
-        if (selected.Discovered.NativeWindows?.PairingAvailable != true)
-        {
-            SetError("Windows pairing is closed on the receiver. Open pairing there, then scan again.");
+            await ShowConnectionErrorAsync("This receiver does not advertise Windows transfer. Check its app version or use Browser transfer.");
             return;
         }
 
@@ -280,7 +285,16 @@ public sealed partial class SendPage : Page
         SetState(SendState.Pairing, "Creating a first-pairing request…");
         try
         {
-            PairingSession session = await _pairing.StartAsync(selected.Discovered,
+            var live = await _pairing.ProbeManualAsync(selected.Discovered.Address,
+                selected.Discovered.HttpsPort, ApplicationEnvironment.Current.Name, _activity.Token);
+            if (live.ServerId != selected.Discovered.ServerId ||
+                !string.Equals(live.AdvertisedCertificateFingerprint,
+                    selected.Discovered.AdvertisedCertificateFingerprint, StringComparison.OrdinalIgnoreCase))
+                throw new NativeClientException("receiver_identity_changed", "The receiver changed after scanning. Scan again.");
+            if (live.NativeWindows?.PairingAvailable != true)
+                throw new NativeClientException("pairing_closed",
+                    "On the receiving PC, open Receive → Pair a Windows computer. Then select Connect again.");
+            PairingSession session = await _pairing.StartAsync(live,
                 _clientId, Environment.MachineName, _activity.Token);
             bool matches = await DialogService.ConfirmAsync(XamlRoot,
                 "Compare the security code",
@@ -302,9 +316,24 @@ public sealed partial class SendPage : Page
             if (!LoadRememberedReceivers()) return;
             SetState(SendState.Connected,
                 "Paired with an exact certificate pin. Choose files.");
+            if (XamlRoot is { } root) await DialogService.ShowPairingSuccessAsync(root, trusted.Name);
         }
         catch (OperationCanceledException) { SetState(SendState.Cancelled, "Pairing cancelled."); }
-        catch (Exception exception) { ShowReceiverError(exception); }
+        catch (Exception exception) { await ShowConnectionErrorAsync(exception.Message); }
+    }
+
+    private async System.Threading.Tasks.Task ShowConnectionErrorAsync(string message)
+    {
+        SetError(message);
+        if (XamlRoot is not { } root) return;
+        if (message.Contains("incompatible Windows transfer protocol", StringComparison.Ordinal))
+        {
+            if (await DialogService.ConfirmAsync(root, "Windows versions are incompatible", message,
+                    "Check for updates", "Close"))
+                await WindowsUpdateCheck.ShowAsync(root);
+            return;
+        }
+        await DialogService.ShowMessageAsync(root, "Could not connect to the Windows receiver", message, "Close");
     }
 
     private async void Forget_Click(object sender, RoutedEventArgs e)
@@ -388,9 +417,9 @@ public sealed partial class SendPage : Page
             IReadOnlyList<Windows.Storage.StorageFile> picked =
                 await picker.PickMultipleFilesAsync();
             if (picked.Count == 0) return;
-            if (picked.Count > 1000)
+            if (picked.Count > NativeTransferClient.MaxSelectionFiles)
                 throw new NativeClientException("invalid_file_count",
-                    "Select no more than 1,000 files.");
+                    "Select no more than 10,000 files.");
             string session = "win-" + NativeSecurity.GenerateHex(16);
             var valid = new List<TransferSource>();
             _files.Clear();
@@ -413,7 +442,9 @@ public sealed partial class SendPage : Page
             _sources = valid;
             SelectionSummary.Text = $"{picked.Count:N0} selected · {_sources.Count:N0} ready · {FormatBytes(_sources.Sum(file => file.SizeBytes))}";
             ClearFilesButton.IsEnabled = true;
-            SetState(SendState.FileSelection, "Files are ready. The receiver must approve this transfer.");
+            SetState(SendState.FileSelection, _sources.Count > TransferLimits.MaxQueuedFiles
+                ? "Files are ready. The receiver will approve each group of up to 1,000 files."
+                : "Files are ready. The receiver must approve this transfer.");
         }
         catch (Exception exception) { SetError(exception.Message); }
     }
@@ -448,9 +479,17 @@ public sealed partial class SendPage : Page
         SetState(SendState.WaitingForApproval, "Waiting for approval on the receiver…");
         TransferProgress.Value = 0;
         bool acceptProgress = true;
+        var rowsById = _files.Select((file, index) => (file.FileId, index))
+            .ToDictionary(row => row.FileId, row => row.index);
         var progress = new Progress<NativeTransferProgress>(value =>
         {
             if (!acceptProgress) return;
+            if (value.AwaitingApproval)
+            {
+                SetState(SendState.WaitingForApproval,
+                    $"Waiting for approval for batch {value.BatchNumber:N0} of {value.BatchCount:N0}…");
+                return;
+            }
             SetState(SendState.Uploading,
                 $"Uploading: {value.TerminalFiles}/{value.TotalFiles} files · {value.CurrentMBps:F1} MB/s");
             double filePart = value.TotalFiles == 0 ? 0 :
@@ -459,16 +498,15 @@ public sealed partial class SendPage : Page
             ProgressText.Text = $"{FormatBytes(value.AcknowledgedBytes)} sent of {FormatBytes(value.PlannedBytes)} · {value.TerminalFiles}/{value.TotalFiles} files processed";
             if (value.File is not null)
             {
-                int index = _files.ToList().FindIndex(item =>
-                    item.FileId == value.File.FileId);
-                if (index >= 0)
+                if (rowsById.TryGetValue(value.File.FileId, out int index))
                     _files[index] = _files[index] with
                     { StateText = value.File.State.ToString() };
             }
         });
         try
         {
-            NativeTransferSummary summary = await new NativeTransferClient().SendAsync(
+            await _pairing.VerifyReceiverAsync(_connectedReceiver, _activity.Token);
+            NativeTransferSummary summary = await new NativeTransferClient().SendSelectionAsync(
                 _connectedReceiver, _sources, SkipDuplicatesCheckBox.IsChecked != false,
                 progress, _activity.Token);
             acceptProgress = false;
@@ -476,28 +514,36 @@ public sealed partial class SendPage : Page
             var completedIds = completed.Select(file => file.FileId).ToHashSet();
             int skipped = summary.Files.Count(file => file.State == TransferFileState.Skipped);
             int failed = summary.Files.Count(file => file.State == TransferFileState.Failed);
-            int cancelled = summary.Files.Count - completed.Length - skipped - failed;
+            int cancelled = summary.Files.Count(file => file.State == TransferFileState.Cancelled);
+            int notSent = summary.Files.Count(file => file.State == TransferFileState.NotSent);
+            int unconfirmed = summary.Files.Count(file => file.State == TransferFileState.Unconfirmed);
             long completedBytes = _sources.Where(file => completedIds.Contains(file.FileId)).Sum(file => file.SizeBytes);
             string totals = $"{completed.Length:N0} sent · {skipped:N0} skipped · {failed:N0} failed" +
-                (cancelled > 0 ? $" · {cancelled:N0} canceled" : "");
-            string title = summary.Cancelled ? "Transfer canceled" :
+                (cancelled > 0 ? $" · {cancelled:N0} canceled" : "") +
+                (notSent > 0 ? $" · {notSent:N0} not sent" : "") +
+                (unconfirmed > 0 ? $" · {unconfirmed:N0} unconfirmed" : "");
+            string title = summary.StopCode == "transfer_denied" ? "A later batch was declined" :
+                summary.StopCode is not null ? "Transfer interrupted" : summary.Cancelled ? "Transfer canceled" :
                 failed > 0 ? "Transfer completed with issues" : "Transfer complete";
-            if (!summary.Cancelled) TransferProgress.Value = 100;
+            if (!summary.Cancelled && summary.StopCode is null) TransferProgress.Value = 100;
             foreach (var result in summary.Files)
             {
-                int index = _files.ToList().FindIndex(item => item.FileId == result.FileId);
-                if (index >= 0) _files[index] = _files[index] with { StateText = result.State.ToString() };
+                if (rowsById.TryGetValue(result.FileId, out int index))
+                    _files[index] = _files[index] with { StateText = result.State.ToString() };
             }
             SetState(summary.Cancelled ? SendState.Cancelled :
-                failed > 0 ? SendState.Mixed : SendState.Completed, totals);
+                failed > 0 || summary.StopCode is not null ? SendState.Mixed : SendState.Completed, totals);
             if (XamlRoot is { } root)
                 await TransferResultDialog.ShowAsync(root, title,
-                    $"{totals}\n{FormatBytes(completedBytes)} in completed files\nAverage {summary.AverageMBps:N1} MB/s · Peak {summary.PeakMBps:N1} MB/s",
+                    $"{totals}\n{FormatBytes(completedBytes)} in completed files\nAverage {summary.AverageMBps:N1} MB/s · Peak {summary.PeakMBps:N1} MB/s" +
+                    (summary.StopMessage is { } reason ? $"\n{reason}" : ""),
                     summary.Files.Select(file => $"{file.Name}  ·  " + (file.State switch
                     {
                         TransferFileState.Completed => file.SavedName is { } name && name != file.Name ? $"Sent as {name}" : "Sent",
                         TransferFileState.Skipped => "Skipped (already on receiver)",
                         TransferFileState.Cancelled => "Canceled",
+                        TransferFileState.NotSent => "Not sent",
+                        TransferFileState.Unconfirmed => "Delivery unconfirmed",
                         _ => "Failed"
                     })));
         }
@@ -511,8 +557,9 @@ public sealed partial class SendPage : Page
         }
         catch (NativeClientException exception) when (exception.Code == "credential_rejected")
         {
+            acceptProgress = false;
             _connectedReceiver = null;
-            SetError("Receiver trust was revoked. Your files remain selected; pair again to resend.");
+            await ShowConnectionErrorAsync("Receiver trust was revoked. Your files remain selected; pair again to resend.");
         }
         catch (OperationCanceledException)
         {
@@ -521,6 +568,11 @@ public sealed partial class SendPage : Page
             if (XamlRoot is { } root)
                 await TransferResultDialog.ShowAsync(root, "Transfer canceled",
                     $"0 of {_sources.Count:N0} files sent.", []);
+        }
+        catch (NativeClientException exception) when (exception.Code == "unsupported_windows_version")
+        {
+            acceptProgress = false;
+            await ShowConnectionErrorAsync(exception.Message);
         }
         catch (Exception exception) { SetError(exception.Message); }
         finally

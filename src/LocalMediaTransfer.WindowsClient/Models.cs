@@ -53,7 +53,9 @@ public enum TransferFileState
     Skipped,
     Completed,
     Failed,
-    Cancelled
+    Cancelled,
+    NotSent,
+    Unconfirmed
 }
 
 public sealed record TransferFileResult(
@@ -69,14 +71,19 @@ public sealed record NativeTransferProgress(
     int TerminalFiles,
     int TotalFiles,
     double CurrentMBps,
-    TransferFileResult? File);
+    TransferFileResult? File,
+    int BatchNumber = 1,
+    int BatchCount = 1,
+    bool AwaitingApproval = false);
 
 public sealed record NativeTransferSummary(
     IReadOnlyList<TransferFileResult> Files,
     long AcknowledgedBytes,
     double AverageMBps,
     double PeakMBps,
-    bool Cancelled);
+    bool Cancelled,
+    string? StopCode = null,
+    string? StopMessage = null);
 
 public sealed class NativeClientException : Exception
 {

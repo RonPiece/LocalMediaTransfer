@@ -419,6 +419,7 @@ NativeSessionStore::Result NativeSessionStore::confirmPairing(
         }
         item->second.state = PairState::Approved;
         logNativeDiagnostic(json{{"event", "pairing_approved"}});
+        if (m_pipeServer) m_pipeServer->sendNativePairingComplete(item->second.deviceName);
     } else if (item->second.state == PairState::Pending) {
         item->second.state = PairState::SenderConfirmed;
     }
@@ -467,6 +468,7 @@ bool NativeSessionStore::approvePairing(const std::string& requestId) {
             "windows", "approval_required")) return false;
     item->second.state = PairState::Approved;
     logNativeDiagnostic(json{{"event", "pairing_approved"}});
+    if (m_pipeServer) m_pipeServer->sendNativePairingComplete(item->second.deviceName);
     return true;
 }
 
