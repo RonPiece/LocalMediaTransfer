@@ -7,7 +7,11 @@
             <Button HorizontalAlignment="Stretch" x:Name="Toggle" Click="Toggle_Click">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <ProgressRing x:Name="Spinner" Width="16" Height="16" IsActive="False"/>
-                    <TextBlock x:Name="ActionText"/>
+                    <Grid x:Name="ActionIcon" Width="16" Height="16" VerticalAlignment="Center">
+                        <Rectangle x:Name="StopMark" Width="11" Height="11" RadiusX="2" RadiusY="2" Fill="{ThemeResource TextFillColorPrimaryBrush}"/>
+                        <Path x:Name="PlayMark" Data="M3,1 L15,8 L3,15 Z" Fill="{ThemeResource TextFillColorPrimaryBrush}" Visibility="Collapsed"/>
+                    </Grid>
+                    <TextBlock x:Name="ActionText" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
             <Button HorizontalAlignment="Stretch" x:Name="Restart" Click="Restart_Click" ToolTipService.ToolTip="Restart receiver"

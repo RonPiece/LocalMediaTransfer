@@ -28,6 +28,7 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
         {
             InitializeComponent();
             NavigationCacheMode = NavigationCacheMode.Required;
+            ActualThemeChanged += (_, _) => RenderReceiver();
             DataContext = ViewModel;
             _isDashboardInitialized = true;
             ConnectionModeSelector.SelectionChanged += ConnectionModeSelector_SelectionChanged;
@@ -132,6 +133,13 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
         {
             if (_mainWindow is not { } window) return;
             bool ready = window.ReceiverStatus == AppShellStatusKind.Running && window.ReceiverOperation == null;
+            bool offline = window.IsStoppingReceiver ||
+                (window.ReceiverOperation == null && window.ReceiverStatus is AppShellStatusKind.Stopped or
+                    AppShellStatusKind.Error or AppShellStatusKind.Conflict);
+            ReadinessBadge.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[
+                offline ? "SystemFillColorCriticalBackgroundBrush" : "LmtTint"];
+            Readiness.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[
+                offline ? "SystemFillColorCriticalBrush" : "LmtAccent"];
             Readiness.Text = window.ReceiverOperation ?? (window.ReceiverStatus switch
             {
                 AppShellStatusKind.Running => "Ready",

@@ -23,7 +23,7 @@
 
             <Grid>
                 <TextBlock Text="Receive" Style="{StaticResource LmtHeading}"/>
-                <Border Style="{StaticResource LmtBadge}" HorizontalAlignment="Right">
+                <Border x:Name="ReadinessBadge" Style="{StaticResource LmtBadge}" HorizontalAlignment="Right">
                     <TextBlock x:Name="Readiness" FontSize="13" FontWeight="SemiBold"
                                Foreground="{ThemeResource LmtAccent}" AutomationProperties.LiveSetting="Polite"/>
                 </Border>
@@ -264,9 +264,14 @@
                                         Orientation="Vertical"
                                         Spacing="8">
                                 <Button x:Name="OpenFolderBtn"
-                                        Content="Open received files"
+                                        AutomationProperties.Name="Open received files"
                                         HorizontalAlignment="Stretch"
-                                        Click="OpenUploadFolder_Click" />
+                                        Click="OpenUploadFolder_Click">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <SymbolIcon Symbol="Folder"/>
+                                        <TextBlock Text="Open received files" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
                                 <ui:ReceiverControls/>
                             </StackPanel>
                         </StackPanel>

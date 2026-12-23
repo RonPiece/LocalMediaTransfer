@@ -27,6 +27,10 @@ namespace LocalMediaTransfer.GUI.Features.Security
         {
             InitializeComponent();
             DataContext = ViewModel;
+            ViewModel.PropertyChanged += (_, change) =>
+            {
+                if (change.PropertyName == nameof(ViewModel.TlsFingerprint)) HideFingerprint();
+            };
             ConnectionHistory.ItemsSource = ViewModel.History;
             TrustedDevicesList.ItemsSource = ViewModel.TrustedDevices;
         }
@@ -42,6 +46,7 @@ namespace LocalMediaTransfer.GUI.Features.Security
                 RefreshIdentityActions();
                 _pipeClient = mainWindow.PipeClient;
                 ViewModel.ApplySecurityState(mainWindow);
+                HideFingerprint();
                 ViewModel.RebuildConnectionHistory(mainWindow.NetworkLogs);
                 mainWindow.NetworkLogs.CollectionChanged += OnNetworkLogsChanged;
                 _pipeClient.TrustedDevicesReceived += OnTrustedDevicesReceived;
@@ -225,21 +230,23 @@ namespace LocalMediaTransfer.GUI.Features.Security
             ResetHint.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        private void HideFingerprint()
+        private bool _revealed;
+        private void HideFingerprint() => DisplayFingerprint(false);
+
+        private void DisplayFingerprint(bool reveal)
         {
-            TlsFingerprintDisplay.Visibility = Visibility.Collapsed;
-            RevealFingerprint.Content = "Show SHA-256 fingerprint";
+            string value = ViewModel.TlsFingerprint ?? "";
+            _revealed = reveal && value.Length > 0;
+            TlsFingerprintDisplay.Text = value.Length == 0 ? "Unavailable" :
+                _revealed ? value : new string('•', value.Length);
+            RevealFingerprint.IsEnabled = value.Length != 0;
+            EyeSlash.Visibility = _revealed ? Visibility.Visible : Visibility.Collapsed;
+            string label = _revealed ? "Hide SHA-256 fingerprint" : "Show SHA-256 fingerprint";
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RevealFingerprint, label);
+            ToolTipService.SetToolTip(RevealFingerprint, label);
         }
 
-        private void RevealFingerprint_Click(object sender, RoutedEventArgs e)
-        {
-            if (TlsFingerprintDisplay.Visibility == Visibility.Visible) HideFingerprint();
-            else
-            {
-                TlsFingerprintDisplay.Visibility = Visibility.Visible;
-                RevealFingerprint.Content = "Hide SHA-256 fingerprint";
-            }
-        }
+        private void RevealFingerprint_Click(object sender, RoutedEventArgs e) => DisplayFingerprint(!_revealed);
 
         private void CopyFingerprint_Click(object sender, RoutedEventArgs e) =>
             ViewModel.CopyFingerprint();
@@ -307,6 +314,8 @@ namespace LocalMediaTransfer.GUI.Features.Security
             SecurityCardsColumn2.Width = useDesktopLayout
                 ? new GridLength(1.2, GridUnitType.Star)
                 : new GridLength(0);
+            SecurityCardsGrid.RowSpacing = useDesktopLayout ? 0 : 16;
+            SecurityCardsGrid.ColumnSpacing = useDesktopLayout ? 16 : 0;
             Grid.SetRow(HistoryCard, useDesktopLayout ? 0 : 1);
             Grid.SetColumn(HistoryCard, useDesktopLayout ? 1 : 0);
             IdentityActionsPanel.Orientation = useDesktopLayout

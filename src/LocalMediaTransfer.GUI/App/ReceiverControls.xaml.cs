@@ -55,6 +55,9 @@ public sealed partial class ReceiverControls : UserControl
         }
         Restart.Visibility = off || conflict ? Visibility.Collapsed : Visibility.Visible;
         Restart.IsEnabled = Toggle.IsEnabled;
+        ActionIcon.Visibility = busy == null ? Visibility.Visible : Visibility.Collapsed;
+        StopMark.Visibility = off ? Visibility.Collapsed : Visibility.Visible;
+        PlayMark.Visibility = off ? Visibility.Visible : Visibility.Collapsed;
         Spinner.IsActive = busy != null;
         Spinner.Visibility = busy == null ? Visibility.Collapsed : Visibility.Visible;
         ActionText.Text = busy ?? (off ? "Start receiver" : "Stop receiver");

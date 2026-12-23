@@ -60,6 +60,7 @@ internal static class Program
         ("dashboard pairing payload includes trust fields", DashboardPairingPayloadIncludesTrustFields),
         ("browser transfer timer uses a bounded five-minute lifetime", BrowserTransferTimerUsesFiveMinutes),
         ("responsive layout preserves desktop density and narrow fallbacks", ResponsiveLayoutPreservesDesktopDensity),
+        ("Activity associates each transfer with the correct report", ActivityReports),
         ("send state machine gates file selection and sending", SendStateMachineGatesActions),
         ("TLS metadata missing certificate is empty", TlsMetadataMissingCertificateIsEmpty),
         ("settings toggle decisions require confirmation only when enabling risky features", SettingsToggleDecisionsRequireConfirmation)
@@ -1201,6 +1202,43 @@ internal static class Program
         Assert(!disableDiscovery.RequiresConfirmation, "Disabling nearby discovery should not require confirmation.");
         Assert(enableHttp.LogMessage(true).Contains("HTTP enabled", StringComparison.Ordinal), "HTTP enabled log is unclear.");
         Assert(disableDiscovery.LogMessage(false).Contains("disabled", StringComparison.OrdinalIgnoreCase), "Discovery disabled log is unclear.");
+        return Task.CompletedTask;
+    }
+
+    private static Task ActivityReports()
+    {
+        string parent = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "LocalMediaTransfer.Tests"));
+        string folder = Path.GetFullPath(Path.Combine(parent, Guid.NewGuid().ToString("N")));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var first = new TransferHistoryData { SessionId = "private-one", CompletedAt = 1000, UploadedFiles = 1, UploadedBytes = 64 };
+            var second = new TransferHistoryData { SessionId = "private-two", CompletedAt = 1000, UploadedFiles = 2, UploadedBytes = 128 };
+            var rows = DashboardPresentation.ToTransferItems([first, second]);
+            string one = HistoryReports.ExportMobile(rows[0].MobileSession!, folder);
+            string two = HistoryReports.ExportMobile(rows[1].MobileSession!, folder);
+            Assert(one != two && File.ReadAllText(one).Contains("64") && !File.ReadAllText(two).Contains("private-two"),
+                "Mobile exports must be session specific and omit raw identifiers.");
+            using var doc = JsonDocument.Parse(File.ReadAllText(two));
+            Assert(doc.RootElement.GetProperty("summary").GetProperty("completedBytes").GetInt64() == 128,
+                "Mobile export mixed sessions.");
+            Assert(Directory.GetFiles(folder, "*.json").Length == 0, "Mobile exports leaked into Windows history.");
+            string windows = Path.Combine(folder, "row.json");
+            File.WriteAllText(windows, TransferReport.Serialize(DateTimeOffset.UtcNow, "sent", "Transfer complete",
+                new(2, 0, 0), 300, new(1020, 1, 2), null, 300));
+            var row = HistoryReports.ReadWindows(windows);
+            Assert(row.HasReport && row.ReportPath == windows && row.AverageSpeed.Contains("MB/s") &&
+                row.Title.StartsWith("Sent") && row.UploadedSize == "300 B", "Windows row mapping failed.");
+            File.WriteAllText(windows, "{");
+            Assert(!HistoryReports.ReadWindows(windows).HasReport, "Corrupt report was enabled.");
+            File.Delete(windows);
+            Assert(!HistoryReports.ReadWindows(windows).HasReport, "Deleted report was enabled.");
+        }
+        finally
+        {
+            Assert(Path.GetDirectoryName(folder) == parent, "Report cleanup escaped the isolated test root.");
+            Directory.Delete(folder, recursive: true);
+        }
         return Task.CompletedTask;
     }
 

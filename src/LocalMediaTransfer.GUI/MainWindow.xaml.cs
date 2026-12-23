@@ -148,6 +148,7 @@ namespace LocalMediaTransfer.GUI
         internal AppShellStatusKind ReceiverStatus => _shellStatus;
         internal event Action? ReceiverChanged;
         internal string? ReceiverOperation { get; private set; }
+        internal bool IsStoppingReceiver { get; private set; }
 
         internal async Task ChangeReceiverAsync(bool restart)
         {
@@ -156,6 +157,7 @@ namespace LocalMediaTransfer.GUI
 
             bool start = _shellStatus == AppShellStatusKind.Stopped;
             if ((!start || restart) && TransferBusy) return;
+            IsStoppingReceiver = !restart && !start;
             ReceiverOperation = restart ? "Restarting receiver…" : start ? "Starting receiver…" : "Stopping receiver…";
             ReceiverChanged?.Invoke();
             try
@@ -172,6 +174,7 @@ namespace LocalMediaTransfer.GUI
             }
             finally
             {
+                IsStoppingReceiver = false;
                 ReceiverOperation = null;
                 ReceiverChanged?.Invoke();
             }
