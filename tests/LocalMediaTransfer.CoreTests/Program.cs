@@ -1110,7 +1110,7 @@ internal static class Program
             type = "native_transfer_result",
             data = new
             {
-                transferId = new string('e', 32),
+                requestId = new string('e', 32),
                 deviceName = "Sender PC",
                 outcome = "transfer_cancelled",
                 files = new object[][]

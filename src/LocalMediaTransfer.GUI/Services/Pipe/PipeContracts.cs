@@ -50,7 +50,7 @@ namespace LocalMediaTransfer.GUI.Services
     public sealed record ReceivedTransferFile(string Name, string State, long SizeBytes);
 
     public sealed record NativeTransferResultData(
-        string TransferId, string DeviceName, string Outcome, IReadOnlyList<ReceivedTransferFile> Files);
+        string RequestId, string DeviceName, string Outcome, IReadOnlyList<ReceivedTransferFile> Files);
 
     public sealed class TrustedDeviceData
     {

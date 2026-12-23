@@ -710,10 +710,12 @@ bool NativeSessionStore::authorizeFile(
 }
 
 void NativeSessionStore::markFileTerminal(
-    const std::string& transferId, const std::string& fileId, bool skipped) {
+    const std::string& transferId, const std::string& token, const std::string& fileId, bool skipped) {
     std::lock_guard lock(m_mutex);
+    const auto tokenHash = sha256Hex(token);
     auto transfer = std::find_if(m_transfers.begin(), m_transfers.end(), [&](const auto& value) {
-        return value.second.transferId == transferId;
+        return value.second.transferId == transferId &&
+            constantTimeEqual(value.second.tokenHash, tokenHash);
     });
     if (transfer == m_transfers.end()) return;
     auto file = std::find_if(transfer->second.files.begin(), transfer->second.files.end(),
@@ -728,11 +730,13 @@ void NativeSessionStore::markFileTerminal(
 }
 
 void NativeSessionStore::publishTransferResult(
-    const std::string& transferId, const std::string& outcome) {
+    const std::string& transferId, const std::string& token, const std::string& outcome) {
     if (!m_pipeServer) return;
     std::lock_guard lock(m_mutex);
+    const auto tokenHash = sha256Hex(token);
     const auto item = std::find_if(m_transfers.begin(), m_transfers.end(), [&](const auto& entry) {
-        return entry.second.transferId == transferId;
+        return entry.second.transferId == transferId &&
+            constantTimeEqual(entry.second.tokenHash, tokenHash);
     });
     if (item == m_transfers.end() || item->second.resultPublished ||
         (item->second.state != TransferState::Approved &&
@@ -748,7 +752,7 @@ void NativeSessionStore::publishTransferResult(
         files.push_back(json::array({std::move(displayName), status, file.sizeBytes}));
     }
     m_pipeServer->sendNativeTransferResult(json{
-        {"transferId", transfer.transferId}, {"deviceName", transfer.deviceName},
+        {"requestId", transfer.requestId}, {"deviceName", transfer.deviceName},
         {"outcome", outcome}, {"files", std::move(files)}
     }.dump());
     item->second.resultPublished = true;

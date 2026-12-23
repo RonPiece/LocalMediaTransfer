@@ -277,7 +277,7 @@ namespace LocalMediaTransfer.GUI.Services
                     PipeValueValidator.NonNegativeLong(file[2].GetInt64(), long.MaxValue, "sizeBytes")));
             }
             return new NativeTransferResultData(
-                PipeValueValidator.Identifier(data.GetProperty("transferId").GetString() ?? "", 64, "transferId"),
+                PipeValueValidator.Identifier(data.GetProperty("requestId").GetString() ?? "", 64, "requestId"),
                 PipeValueValidator.DisplayText(data.GetProperty("deviceName").GetString() ?? "", 100),
                 outcome, files);
         }

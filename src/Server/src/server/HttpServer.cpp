@@ -517,7 +517,7 @@ void HttpServer::setupRoutes(CrowApp& app) {
             const auto outcome = req.get_header_value("X-Transfer-Outcome");
             if (outcome == "transfer_completed" || outcome == "transfer_cancelled" ||
                 outcome == "transfer_failed") {
-                m_nativeSessionStore->publishTransferResult(transferId, outcome);
+                m_nativeSessionStore->publishTransferResult(transferId, credential, outcome);
             }
         }
         return nativeResponse(result);
@@ -992,7 +992,7 @@ void HttpServer::setupRoutes(CrowApp& app) {
                 }
                 results.push_back(std::move(responseFile));
                 if (!nativeTransferId.empty() && action == "skip") {
-                    m_nativeSessionStore->markFileTerminal(nativeTransferId, id, true);
+                    m_nativeSessionStore->markFileTerminal(nativeTransferId, authorization->credential, id, true);
                 }
             }
             res.code = 200;
@@ -1815,7 +1815,7 @@ void HttpServer::setupRoutes(CrowApp& app) {
                 }
                 if (!nativeTransferId.empty()) {
                     m_nativeSessionStore->markFileTerminal(
-                        nativeTransferId, fileId,
+                        nativeTransferId, authorization->credential, fileId,
                         finalizeResult.disposition == FileFinalizeDisposition::Duplicate);
                 }
             }

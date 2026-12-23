@@ -58,9 +58,9 @@ public:
         const std::string& name, unsigned long long sizeBytes,
         bool skipExactDuplicates);
     void markFileTerminal(const std::string& transferId,
-        const std::string& fileId, bool skipped);
+        const std::string& token, const std::string& fileId, bool skipped);
     void publishTransferResult(const std::string& transferId,
-        const std::string& outcome);
+        const std::string& token, const std::string& outcome);
     bool revokeDevice(const std::string& deviceId);
     void revokeAll();
 

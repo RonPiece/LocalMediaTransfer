@@ -2363,14 +2363,16 @@ internal static class TestHarness
             cancel.Headers.Add("X-Transfer-Outcome", outcome);
             using var ended = await http.SendAsync(cancel);
             ended.EnsureSuccessStatusCode();
-            JsonElement result = await pipe.WaitForTransferMessageAsync("native_transfer_result", transferId);
+            JsonElement result = await pipe.WaitForTransferMessageAsync("native_transfer_result", requestId);
             JsonElement results = result.GetProperty("files");
-            Assert(result.GetProperty("outcome").GetString() == outcome &&
+            string? actualOutcome = result.GetProperty("outcome").GetString();
+            int receivedCount = results.EnumerateArray().Count(file => file[1].GetString() == "received");
+            Assert(actualOutcome == outcome &&
                 results.GetArrayLength() == count &&
                 results[0][0].GetString() == files[0].name &&
-                results.EnumerateArray().Count(file => file[1].GetString() == "received") == uploaded &&
+                receivedCount == uploaded &&
                 results[count - 1][1].GetString() == (count == 102 ? "not_received" : "received"),
-                "Receiver summary did not preserve observed file outcomes.");
+                $"Receiver summary for {count} files reported {actualOutcome}, {results.GetArrayLength()} rows and {receivedCount} received. Expected {outcome} and {uploaded} received.");
         }
         Console.WriteLine("1,000-file transfer verified exact bytes for every file.");
         await MeasureDuplicateInventoryAsync(context);
@@ -3650,8 +3652,7 @@ internal sealed class PipeConnection : IAsyncDisposable
                     }
                     else if (messageType is "native_transfer_request" or "native_transfer_result")
                     {
-                        string idProperty = messageType == "native_transfer_request" ? "requestId" : "transferId";
-                        string id = messageData.GetProperty(idProperty).GetString()!;
+                        string id = messageData.GetProperty("requestId").GetString()!;
                         _transferMessages.GetOrAdd((messageType, id),
                             _ => new(TaskCreationOptions.RunContinuationsAsynchronously))
                             .TrySetResult(messageData.Clone());
