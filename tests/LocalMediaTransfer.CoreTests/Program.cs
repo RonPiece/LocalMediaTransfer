@@ -1206,6 +1206,10 @@ internal static class Program
 
     private static Task SendStateMachineGatesActions()
     {
+        Assert(SendStateMachine.NewPaths(["a.txt"], ["A.txt", "b.txt", "B.txt", "c.txt"])
+            .SequenceEqual(new[] { "b.txt", "c.txt" }), "Appending must preserve order and skip duplicate Windows paths.");
+        Assert(!SendStateMachine.CanSelectFiles(SendState.WaitingForApproval) &&
+            !SendStateMachine.CanSelectFiles(SendState.Uploading), "An active transfer must lock the file list.");
         Assert(!SendStateMachine.CanSelectFiles(SendState.Searching),
             "File picker was enabled during discovery.");
         Assert(SendStateMachine.CanSelectFiles(SendState.Connected),

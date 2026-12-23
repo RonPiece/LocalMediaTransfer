@@ -13,9 +13,10 @@
         <MicaBackdrop />
     </Window.SystemBackdrop>
 
-    <Grid x:Name="RootGrid" ActualThemeChanged="RootGrid_ActualThemeChanged">
+    <Grid Background="{ThemeResource LmtShell}" x:Name="RootGrid" ActualThemeChanged="RootGrid_ActualThemeChanged">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="12" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -30,14 +31,32 @@
                        HorizontalAlignment="Center" />
         </Border>
 
+        <!-- A single line across the entire client area, including the navigation pane. -->
+        <Grid Grid.Row="1" x:Name="ReceiverLight" IsHitTestVisible="False"
+              RenderTransformOrigin="0.5,0" Opacity="0.75">
+            <Grid.RenderTransform>
+                <CompositeTransform x:Name="LightTransform"/>
+            </Grid.RenderTransform>
+            <Border>
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                        <GradientStop x:Name="LightHalo" Offset="0"/>
+                        <GradientStop x:Name="LightFade" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
+            </Border>
+            <Border x:Name="LightCore" Height="2" VerticalAlignment="Top"/>
+        </Grid>
+
         <NavigationView x:Name="NavView"
-                        Grid.Row="1"
+                        Grid.Row="2"
+                        Background="{ThemeResource LmtShell}"
                         IsBackButtonVisible="Collapsed"
                         IsSettingsVisible="False"
                         PaneDisplayMode="Auto"
                         CompactModeThresholdWidth="641"
                         ExpandedModeThresholdWidth="1008"
-                        OpenPaneLength="160"
+                        OpenPaneLength="184"
                         SelectionChanged="NavView_SelectionChanged">
 
             <NavigationView.MenuItems>
@@ -68,7 +87,7 @@
                                  Fill="{ThemeResource SystemFillColorNeutralBrush}"
                                  VerticalAlignment="Center" />
                         <TextBlock x:Name="StatusText"
-                                   Text="Server Stopped"
+                                   Text="Receiver stopped" AutomationProperties.LiveSetting="Polite"
                                    Foreground="{ThemeResource TextFillColorPrimaryBrush}"
                                    FontSize="12"
                                    FontWeight="SemiBold"
@@ -77,7 +96,8 @@
                 </Grid>
             </NavigationView.PaneFooter>
 
-            <Grid>
+            <Grid Margin="0,0,10,10" CornerRadius="12" BorderThickness="1"
+                  Background="{ThemeResource LmtPage}" BorderBrush="{ThemeResource LmtStroke}">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                 <InfoBar x:Name="ConnectionNotice" Severity="Success" IsClosable="True"
                          AutomationProperties.LiveSetting="Polite" />
@@ -87,7 +107,7 @@
         </NavigationView>
 
         <tb:TaskbarIcon x:Name="TrayIcon"
-                        Grid.Row="1"
+                        Grid.Row="2"
                         ToolTipText="Local Media Transfer"
                         IconSource="/Assets/Icons/TrayIcon.ico"
                         MenuActivation="LeftOrRightClick"

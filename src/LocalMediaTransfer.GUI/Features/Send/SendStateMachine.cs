@@ -1,3 +1,7 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
 namespace LocalMediaTransfer.GUI.Features.Send;
 
 public enum SendState
@@ -19,6 +23,9 @@ public enum SendState
 
 public static class SendStateMachine
 {
+    internal static string[] NewPaths(IEnumerable<string> queued, IEnumerable<string> added) =>
+        added.Except(queued, StringComparer.OrdinalIgnoreCase).ToArray();
+
     public static bool CanSelectFiles(SendState state) => state is
         SendState.Connected or SendState.FileSelection or SendState.Completed or
         SendState.Mixed or SendState.Cancelled or SendState.Error;

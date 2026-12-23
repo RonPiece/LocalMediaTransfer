@@ -132,6 +132,15 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
         {
             if (_mainWindow is not { } window) return;
             bool ready = window.ReceiverStatus == AppShellStatusKind.Running && window.ReceiverOperation == null;
+            Readiness.Text = window.ReceiverOperation ?? (window.ReceiverStatus switch
+            {
+                AppShellStatusKind.Running => "Ready",
+                AppShellStatusKind.Starting => "Starting…",
+                AppShellStatusKind.Connecting => "Verifying…",
+                AppShellStatusKind.Stopped => "Stopped",
+                AppShellStatusKind.Conflict => "Receiver conflict",
+                _ => "Receiver error"
+            });
             NearbyReceiverToggle.IsEnabled = ready;
             BrowserTransferButton.IsEnabled = ready;
             if (!ready)

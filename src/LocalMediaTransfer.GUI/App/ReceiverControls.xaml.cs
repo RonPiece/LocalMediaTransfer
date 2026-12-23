@@ -37,21 +37,16 @@ public sealed partial class ReceiverControls : UserControl
         });
         bool off = state == AppShellStatusKind.Stopped;
         bool conflict = state == AppShellStatusKind.Conflict;
-        bool ready = state == AppShellStatusKind.Running;
-        Banner.Title = busy ?? (off ? "Receiver is off" : ready ? "Receiver is on" :
-            conflict ? "Another receiver is running" : "Receiver error");
-        Banner.Message = busy != null ? "" : off ? "Start the receiver to accept files on this PC. You can still send." :
-            ready ? "New Windows transfers need your approval." :
-            conflict ? "This window does not control the other receiver." : "Check the network log or restart the receiver.";
-        Banner.Severity = busy != null ? InfoBarSeverity.Informational :
-            ready ? InfoBarSeverity.Success : InfoBarSeverity.Error;
+        Banner.IsOpen = busy == null && (conflict || state == AppShellStatusKind.Error);
+        Banner.Title = conflict ? "Another receiver is running" : "Receiver error";
+        Banner.Message = conflict ? "This window does not control the other receiver." :
+            "Check the network log or restart the receiver.";
+        Banner.Severity = InfoBarSeverity.Error;
         Toggle.IsEnabled = busy == null && !conflict;
         Restart.Visibility = off || conflict ? Visibility.Collapsed : Visibility.Visible;
         Restart.IsEnabled = Toggle.IsEnabled;
         Spinner.IsActive = busy != null;
         Spinner.Visibility = busy == null ? Visibility.Collapsed : Visibility.Visible;
-        ActionIcon.Visibility = busy != null ? Visibility.Collapsed : Visibility.Visible;
-        ActionIcon.Glyph = off ? "\uE768" : "\uE71A";
         ActionText.Text = busy ?? (off ? "Start receiver" : "Stop receiver");
         AutomationProperties.SetName(Toggle, ActionText.Text);
     }

@@ -12,6 +12,9 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.Storage.Pickers;
+using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
+using Microsoft.UI.Xaml.Media;
 
 namespace LocalMediaTransfer.GUI.Features.Send;
 
@@ -30,6 +33,7 @@ public sealed partial class SendPage : Page
     private CancellationTokenSource? _activity;
     private SendState _state = SendState.Consent;
     private bool _isNavigated;
+    private bool _addingFiles;
     private bool _trustStoreCorrupt;
     private bool _identityCorrupt;
 
@@ -47,7 +51,7 @@ public sealed partial class SendPage : Page
         base.OnNavigatedTo(e);
         _isNavigated = true;
         if (e.Parameter is not MainWindow window) return;
-        if (_window is not null && (IsTransferActive() || _state is SendState.Pairing or SendState.Searching))
+        if (_window is not null && (_addingFiles || IsTransferActive() || _state is SendState.Pairing or SendState.Searching))
         {
             _window.NativeTransferCancellationRequested -= OnNativeTransferCancellationRequested;
             _window.NativeTransferCancellationRequested += OnNativeTransferCancellationRequested;
@@ -413,52 +417,117 @@ public sealed partial class SendPage : Page
         return LoadRememberedReceivers();
     }
 
-    private async void ChooseFiles_Click(object sender, RoutedEventArgs e)
+    private void ChangeReceiver_Click(object sender, RoutedEventArgs e)
     {
-        if (_window is null || _connectedReceiver is null) return;
+        if (!CanEditSelection()) return;
+        _connectedReceiver = null;
+        ReceiverList.SelectedItem = null;
+        InitializeSender();
+        Scroller.ChangeView(null, 0, null, true);
+    }
+
+    private bool CanEditSelection() => !_addingFiles && _connectedReceiver != null &&
+        SendStateMachine.CanSelectFiles(_state);
+
+    private void Files_DragOver(object sender, DragEventArgs e)
+    {
+        e.AcceptedOperation = CanEditSelection() && e.DataView.Contains(StandardDataFormats.StorageItems)
+            ? DataPackageOperation.Copy : DataPackageOperation.None;
+        e.Handled = true;
+    }
+
+    private async void Files_Drop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        if (!CanEditSelection() || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
+        var deferral = e.GetDeferral();
         try
         {
-            var picker = new FileOpenPicker
+            var data = e.DataView;
+            await AddFilesAsync(async () =>
             {
-                SuggestedStartLocation = PickerLocationId.PicturesLibrary
-            };
+                var items = await data.GetStorageItemsAsync();
+                if (items.Any(item => item is not StorageFile))
+                    throw new InvalidOperationException("Drop individual files. Folders cannot be added.");
+                return items.Cast<StorageFile>().ToArray();
+            });
+        }
+        finally { deferral.Complete(); }
+    }
+
+    private async void ChooseFiles_Click(object sender, RoutedEventArgs e)
+    {
+        if (_window == null || !CanEditSelection()) return;
+        await AddFilesAsync(async () =>
+        {
+            var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
             picker.FileTypeFilter.Add("*");
-            nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(_window);
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, hwnd);
-            IReadOnlyList<Windows.Storage.StorageFile> picked =
-                await picker.PickMultipleFilesAsync();
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(_window));
+            return await picker.PickMultipleFilesAsync();
+        });
+    }
+
+    private async System.Threading.Tasks.Task AddFilesAsync(
+        Func<System.Threading.Tasks.Task<IReadOnlyList<StorageFile>>> pick)
+    {
+        _addingFiles = true;
+        string previousMessage = StatusBar.Message;
+        SetState(_state, previousMessage);
+        try
+        {
+            var picked = await pick();
             if (picked.Count == 0) return;
-            if (picked.Count > NativeTransferClient.MaxSelectionFiles)
-                throw new NativeClientException("invalid_file_count",
-                    "Select no more than 10,000 files.");
-            string session = "win-" + NativeSecurity.GenerateHex(16);
-            var valid = new List<TransferSource>();
-            _files.Clear();
-            foreach (Windows.Storage.StorageFile file in picked)
+            if (picked.Any(file => string.IsNullOrWhiteSpace(file.Path)))
+                throw new InvalidOperationException("Save the files to this PC before adding them.");
+            var paths = SendStateMachine.NewPaths(_sources.Select(file => file.Path),
+                picked.Select(file => file.Path));
+            if (paths.Length == 0)
             {
-                try
-                {
-                    TransferSource source = NativeTransferClient.PrepareFiles(
-                        [file.Path], session).Single();
-                    valid.Add(source);
-                    _files.Add(new TransferRow(source.Name, "Ready", source.Path, source.FileId, FormatBytes(source.SizeBytes)));
-                }
-                catch (NativeClientException exception)
-                {
-                    _files.Add(new TransferRow(file.Name, "Failed: " + exception.Message, null,
-                        "failed-" + Guid.NewGuid().ToString("N"), "—"));
-                }
+                SetState(SendState.FileSelection, "These files are already in the list.");
+                return;
             }
-            _sources = valid;
-            SelectionSummary.Text = $"{picked.Count:N0} selected · {_sources.Count:N0} ready · {FormatBytes(_sources.Sum(file => file.SizeBytes))}";
-            ClearFilesButton.IsEnabled = true;
-            SetState(SendState.FileSelection, "Files are ready. The receiver must approve this transfer.");
+            if (paths.Length + _files.Count > NativeTransferClient.MaxSelectionFiles)
+                throw new InvalidOperationException("Select no more than 10,000 files in total.");
+            SetState(_state, "Checking selected files…");
+            var additions = await System.Threading.Tasks.Task.Run(() =>
+            {
+                string session = "win-" + NativeSecurity.GenerateHex(16);
+                var valid = new List<TransferSource>();
+                var display = new List<TransferRow>();
+                foreach (string path in paths)
+                {
+                    try
+                    {
+                        var source = NativeTransferClient.PrepareFiles([path], session).Single();
+                        valid.Add(source);
+                        display.Add(new TransferRow(source.Name, "Ready", source.Path, source.FileId,
+                            FormatBytes(source.SizeBytes)));
+                    }
+                    catch (Exception exception) when (exception is NativeClientException or IOException or UnauthorizedAccessException)
+                    {
+                        display.Add(new TransferRow(Path.GetFileName(path), "Failed: " + exception.Message, null,
+                            "failed-" + Guid.NewGuid().ToString("N"), "—"));
+                    }
+                }
+                return (valid, display);
+            });
+            _sources = _sources.Concat(additions.valid).ToArray();
+            foreach (var item in additions.display) _files.Add(item);
+            SelectionSummary.Text = $"{_files.Count:N0} selected · {_sources.Count:N0} ready · {FormatBytes(_sources.Sum(file => file.SizeBytes))}";
+            SetState(_files.Count == _sources.Count ? SendState.FileSelection : SendState.Error,
+                _files.Count == _sources.Count ? "Files ready for approval." : "Only ready files will be sent. Review unavailable files below.");
         }
         catch (Exception exception) { SetError(exception.Message); }
+        finally
+        {
+            _addingFiles = false;
+            SetState(_state, StatusBar.Message);
+        }
     }
 
     private void ClearFiles_Click(object sender, RoutedEventArgs e)
     {
+        if (!CanEditSelection()) return;
         _sources = []; _files.Clear();
         SelectionSummary.Text = "No files selected";
         ClearFilesButton.IsEnabled = false;
@@ -468,7 +537,7 @@ public sealed partial class SendPage : Page
 
     private void RemoveFile_Click(object sender, RoutedEventArgs e)
     {
-        if (IsTransferActive() || sender is not Button { Tag: string fileId }) return;
+        if (!CanEditSelection() || sender is not Button { Tag: string fileId }) return;
         TransferRow? display = _files.FirstOrDefault(item => item.FileId == fileId);
         if (display is not null) _files.Remove(display);
         _sources = _sources.Where(item => item.FileId != fileId).ToArray();
@@ -481,19 +550,21 @@ public sealed partial class SendPage : Page
 
     private async void Send_Click(object sender, RoutedEventArgs e)
     {
-        if (_connectedReceiver is null || _sources.Count == 0) return;
+        if (!CanEditSelection() || _connectedReceiver is null || _sources.Count == 0) return;
+        var receiver = _connectedReceiver;
         _activity?.Cancel(); _activity = new CancellationTokenSource();
         if (_window is not null) _window.IsNativeTransferActive = true;
         SetState(SendState.WaitingForApproval, "Waiting for approval on the receiver…");
         TransferProgress.Value = 0;
+        Scroller.ChangeView(null, 0, null, true);
         bool acceptProgress = true;
         var rowsById = _files.Select((file, index) => (file.FileId, index))
             .ToDictionary(row => row.FileId, row => row.index);
         var progress = new Progress<NativeTransferProgress>(value =>
         {
             if (!acceptProgress) return;
-            SetState(SendState.Uploading,
-                $"Uploading: {value.TerminalFiles}/{value.TotalFiles} files · {value.CurrentMBps:F1} MB/s");
+            if (_state != SendState.Uploading) SetState(SendState.Uploading, "Sending files");
+            TransferHeading.Text = $"Sending to {receiver.Name}  ·  {value.CurrentMBps:F1} MB/s";
             double filePart = value.TotalFiles == 0 ? 0 :
                 value.TerminalFiles * 100d / value.TotalFiles;
             TransferProgress.Value = Math.Clamp(filePart, 0, 100);
@@ -592,8 +663,36 @@ public sealed partial class SendPage : Page
     {
         if (state == SendState.Searching) _connectedReceiver = null;
         _state = state;
-        StatusBar.IsOpen = true;
-        ConnectionProgress.Visibility = state is SendState.Searching or SendState.Pairing
+        bool choosing = _connectedReceiver == null;
+        bool transferring = IsTransferActive();
+        bool checking = state is SendState.Searching or SendState.Pairing;
+        static Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
+        ReceiverCard.Visibility = Show(choosing);
+        DestinationCard.Visibility = Show(!choosing);
+        FileCard.Visibility = Show(!choosing && !transferring);
+        TransferCard.Visibility = Show(transferring);
+        SendButton.Visibility = ApprovalHint.Visibility = Show(!choosing && !transferring);
+        TransferActions.Visibility = Show(!choosing || checking);
+        CancelButton.Visibility = Show(transferring || checking);
+        DropHint.Visibility = Show(!_addingFiles);
+        ListContainer.Visibility = Show(_files.Count > 0);
+        StatusBar.IsOpen = state is SendState.Error or SendState.Mixed or SendState.Cancelled or SendState.Completed;
+        ReceiverHint.Text = message;
+        if (!checking && choosing && _files.Count > 0)
+            ReceiverHint.Text += $" Your selection of {_files.Count:N0} files will be kept.";
+        TransferHeading.Text = transferring ? message : "";
+        TransferProgress.IsIndeterminate = state == SendState.WaitingForApproval;
+        DestinationName.Text = _connectedReceiver?.Name ?? "";
+        DestinationAddress.Text = choosing ? "" : $"Verified pairing  ·  {_connectedReceiver!.Address}";
+        var current = choosing ? ReceiverStep : transferring ? TransferStep : FilesStep;
+        foreach (var step in new[] { ReceiverStep, FilesStep, TransferStep })
+        {
+            bool selected = step == current;
+            step.Background = (Brush)Application.Current.Resources[selected ? "LmtTint" : "LmtPage"];
+            ((TextBlock)step.Child).Foreground = (Brush)Application.Current.Resources[
+                selected ? "LmtAccent" : "TextFillColorSecondaryBrush"];
+        }
+        ConnectionProgress.Visibility = checking || _addingFiles
             ? Visibility.Visible : Visibility.Collapsed;
         ConnectionProgress.IsIndeterminate = ConnectionProgress.Visibility == Visibility.Visible;
         ConnectButton.Content = ReceiverList.SelectedItem is ReceiverItem { Trusted: not null }
@@ -604,15 +703,16 @@ public sealed partial class SendPage : Page
             state is SendState.Connected or SendState.Completed or SendState.FileSelection ? InfoBarSeverity.Success :
             state is SendState.Mixed or SendState.Cancelled ? InfoBarSeverity.Warning :
             InfoBarSeverity.Informational;
-        ProgressText.Text = message;
-        ChooseFilesButton.IsEnabled = _connectedReceiver is not null &&
-            SendStateMachine.CanSelectFiles(state);
-        SendButton.IsEnabled = _connectedReceiver is not null &&
+        ProgressText.Text = state == SendState.WaitingForApproval ? SelectionSummary.Text : "";
+        ChooseFilesButton.IsEnabled = ChangeButton.IsEnabled = CanEditSelection();
+        SendButton.IsEnabled = CanEditSelection() &&
             SendStateMachine.CanSend(state, _sources.Count);
         CancelButton.IsEnabled = state is SendState.Searching or SendState.Pairing or
             SendState.WaitingForApproval or SendState.Uploading or SendState.Preparing;
         bool busy = state is SendState.Preparing or SendState.WaitingForApproval or
             SendState.Uploading or SendState.Pairing or SendState.Searching;
+        busy |= _addingFiles;
+        SkipDuplicatesCheckBox.IsEnabled = !busy;
         FilesList.IsEnabled = !busy;
         ClearFilesButton.IsEnabled = !busy && _files.Count > 0;
         bool canChooseReceiver = !busy && _clientId.Length > 0 && !_trustStoreCorrupt;

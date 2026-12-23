@@ -4,7 +4,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:lvc="using:LiveChartsCore.SkiaSharpView.WinUI"
-    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
+    Background="{ThemeResource LmtPage}"
     SizeChanged="Page_SizeChanged">
 
     <Page.Resources>
@@ -64,9 +64,9 @@
             </Grid.RowDefinitions>
 
             <StackPanel Grid.Row="0" Spacing="4">
-                <TextBlock Text="Activity" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock Text="Activity" Style="{StaticResource LmtHeading}" />
                 <TextBlock Text="Live receiver performance and completed transfer sessions"
-                           Style="{StaticResource SubtitleTextBlockStyle}"
+                           Style="{StaticResource LmtSectionSubtitleTextStyle}"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </StackPanel>
 
@@ -74,6 +74,8 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition x:Name="MetricsColumn1" Width="*" />
                     <ColumnDefinition x:Name="MetricsColumn2" Width="0" />
+                    <ColumnDefinition x:Name="MetricsColumn3" Width="0" />
+                    <ColumnDefinition x:Name="MetricsColumn4" Width="0" />
                 </Grid.ColumnDefinitions>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -82,61 +84,52 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
-                <Border x:Name="SpeedCard" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{StaticResource MetricSpeedBrush}" BorderThickness="4,0,0,0"
-                        CornerRadius="8" Padding="18" MinHeight="108">
+                <Border x:Name="SpeedCard" Style="{StaticResource LmtCardBorderStyle}" Padding="18" MinHeight="108">
                     <StackPanel Spacing="8">
-                        <TextBlock Text="Current transfer speed" Foreground="{StaticResource MetricSpeedBrush}" />
+                        <TextBlock Text="Current transfer speed" TextWrapping="Wrap" Foreground="{ThemeResource LmtAccent}" />
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{Binding CurrentSpeed}" FontSize="32" FontWeight="Bold"
-                                       Foreground="{StaticResource MetricSpeedBrush}" />
+                            <TextBlock Text="{Binding CurrentSpeed}" FontSize="27" FontWeight="SemiBold"
+                                       Foreground="{ThemeResource LmtAccent}" />
                             <TextBlock Text="{Binding CurrentSpeedUnit}" Margin="6,0,0,6" VerticalAlignment="Bottom"
-                                       Foreground="{StaticResource MetricSpeedBrush}" />
+                                       Foreground="{ThemeResource LmtAccent}" />
                         </StackPanel>
                     </StackPanel>
                 </Border>
 
-                <Border x:Name="FilesCard" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{StaticResource MetricFilesBrush}" BorderThickness="4,0,0,0"
-                        CornerRadius="8" Padding="18" MinHeight="108">
+                <Border x:Name="FilesCard" Style="{StaticResource LmtCardBorderStyle}" Padding="18" MinHeight="108">
                     <StackPanel Spacing="8">
-                        <TextBlock Text="Files received" Foreground="{StaticResource MetricFilesBrush}" />
+                        <TextBlock Text="Files received" Foreground="{ThemeResource LmtAccent}" />
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{Binding FileCount}" FontSize="32" FontWeight="Bold"
-                                       Foreground="{StaticResource MetricFilesBrush}" />
+                            <TextBlock Text="{Binding FileCount}" FontSize="27" FontWeight="SemiBold"
+                                       Foreground="{ThemeResource LmtAccent}" />
                             <TextBlock Text=" files" Margin="6,0,0,6" VerticalAlignment="Bottom"
-                                       Foreground="{StaticResource MetricFilesBrush}" />
+                                       Foreground="{ThemeResource LmtAccent}" />
                         </StackPanel>
                     </StackPanel>
                 </Border>
 
-                <Border x:Name="DurationCard" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{StaticResource MetricDurationBrush}" BorderThickness="4,0,0,0"
-                        CornerRadius="8" Padding="18" MinHeight="108">
+                <Border x:Name="DurationCard" Style="{StaticResource LmtCardBorderStyle}" Padding="18" MinHeight="108">
                     <StackPanel Spacing="8">
-                        <TextBlock Text="Receiver session duration" Foreground="{StaticResource MetricDurationBrush}" />
-                        <TextBlock Text="{Binding SessionDuration}" FontSize="32" FontWeight="Bold"
-                                   Foreground="{StaticResource MetricDurationBrush}" />
+                        <TextBlock Text="Session duration" Foreground="{ThemeResource LmtAccent}" />
+                        <TextBlock Text="{Binding SessionDuration}" FontSize="27" FontWeight="SemiBold"
+                                   Foreground="{ThemeResource LmtAccent}" />
                     </StackPanel>
                 </Border>
 
-                <Border x:Name="TotalCard" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{StaticResource MetricTotalBrush}" BorderThickness="4,0,0,0"
-                        CornerRadius="8" Padding="18" MinHeight="108">
+                <Border x:Name="TotalCard" Style="{StaticResource LmtCardBorderStyle}" Padding="18" MinHeight="108">
                     <StackPanel Spacing="8">
-                        <TextBlock Text="Total received" Foreground="{StaticResource MetricTotalBrush}" />
+                        <TextBlock Text="Total received" Foreground="{ThemeResource LmtAccent}" />
                         <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{Binding TotalSizeGb}" FontSize="32" FontWeight="Bold"
-                                       Foreground="{StaticResource MetricTotalBrush}" />
+                            <TextBlock Text="{Binding TotalSizeGb}" FontSize="27" FontWeight="SemiBold"
+                                       Foreground="{ThemeResource LmtAccent}" />
                             <TextBlock Text=" GB" Margin="6,0,0,6" VerticalAlignment="Bottom"
-                                       Foreground="{StaticResource MetricTotalBrush}" />
+                                       Foreground="{ThemeResource LmtAccent}" />
                         </StackPanel>
                     </StackPanel>
                 </Border>
             </Grid>
 
-            <Border Grid.Row="2" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    CornerRadius="8" Padding="18" MinHeight="250">
+            <Border Grid.Row="2" Style="{StaticResource LmtCardBorderStyle}" Padding="18" MinHeight="250">
                 <StackPanel Spacing="8">
                         <TextBlock Text="Transfer speed" FontWeight="SemiBold" />
                     <TextBlock Text="Client-reported current rate · latest 30 seconds · MB/s"
@@ -147,8 +140,7 @@
                 </StackPanel>
             </Border>
 
-            <Border Grid.Row="3" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    CornerRadius="8" Padding="18">
+            <Border Grid.Row="3" Style="{StaticResource LmtCardBorderStyle}" Padding="18">
                 <StackPanel Spacing="12">
                     <Grid x:Name="RecentTitleGrid" ColumnSpacing="12" RowSpacing="8">
                         <Grid.ColumnDefinitions>

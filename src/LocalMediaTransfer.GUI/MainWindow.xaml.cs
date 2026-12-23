@@ -66,6 +66,7 @@ namespace LocalMediaTransfer.GUI
 
             PipeClient.NativeReconnected += name => DispatcherQueue.TryEnqueue(() =>
                 NotifyVerified("Saved PC reconnected", $"{name} verified its pairing. No files have been approved."));
+            ReceiverChanged += PaintReceiverLight;
             _controller.Start();
             UpdateStatusIndicatorPresentation();
 
@@ -154,21 +155,23 @@ namespace LocalMediaTransfer.GUI
                     break;
                 case AppShellStatusKind.Running:
                     StatusDot.Fill = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorSuccessBrush"];
-                    StatusText.Text = "Server Running";
+                    StatusText.Text = "Receiver ready";
                     break;
                 case AppShellStatusKind.Conflict:
                     StatusDot.Fill = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCautionBrush"];
-                    StatusText.Text = "Server Conflict";
+                    StatusText.Text = "Receiver conflict";
                     break;
                 case AppShellStatusKind.Error:
                     StatusDot.Fill = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCriticalBrush"];
-                    StatusText.Text = "Server Error";
+                    StatusText.Text = "Receiver error";
                     break;
                 default:
                     StatusDot.Fill = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCriticalBrush"];
-                    StatusText.Text = "Server Stopped";
+                    StatusText.Text = "Receiver stopped";
                     break;
             }
+            ToolTipService.SetToolTip(StatusIndicatorContainer, StatusText.Text);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(StatusDot, StatusText.Text);
         }
 
         private void RootGrid_ActualThemeChanged(FrameworkElement sender, object args)
@@ -245,6 +248,7 @@ namespace LocalMediaTransfer.GUI
         private async Task CleanupForExitAsync()
         {
             _appWindow.Closing -= AppWindow_Closing;
+            _lightAnimation?.Stop();
             await _controller.CleanupForExitAsync();
             DisposeTrayIconBestEffort();
         }

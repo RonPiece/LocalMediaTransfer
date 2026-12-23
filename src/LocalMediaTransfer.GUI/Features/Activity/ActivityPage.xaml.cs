@@ -31,9 +31,9 @@ namespace LocalMediaTransfer.GUI.Features.Activity
                 {
                     Values = ViewModel.SpeedValues,
                     Fill = new LiveChartsCore.SkiaSharpView.Painting.SolidColorPaint(
-                        new SkiaSharp.SKColor(0, 120, 212, 80)),
+                        new SkiaSharp.SKColor(23, 122, 170, 55)),
                     Stroke = new LiveChartsCore.SkiaSharpView.Painting.SolidColorPaint(
-                        new SkiaSharp.SKColor(0, 120, 212)) { StrokeThickness = 2 },
+                        new SkiaSharp.SKColor(23, 122, 170)) { StrokeThickness = 2 },
                     GeometrySize = 0,
                     LineSmoothness = 0.5
                 }
@@ -154,14 +154,15 @@ namespace LocalMediaTransfer.GUI.Features.Activity
                 ? new Thickness(20, 20, 20, 24)
                 : new Thickness(16, 16, 16, 24);
 
-            MetricsColumn1.Width = new GridLength(1, GridUnitType.Star);
-            MetricsColumn2.Width = desktop
-                ? new GridLength(1, GridUnitType.Star)
-                : new GridLength(0);
+            int columns = e.NewSize.Width >= 1020 ? 4 : e.NewSize.Width >= 550 ? 2 : 1;
+            var equal = new GridLength(1, GridUnitType.Star);
+            MetricsColumn1.Width = equal;
+            MetricsColumn2.Width = columns >= 2 ? equal : new GridLength(0);
+            MetricsColumn3.Width = MetricsColumn4.Width = columns == 4 ? equal : new GridLength(0);
             Place(SpeedCard, 0, 0);
-            Place(FilesCard, desktop ? 0 : 1, desktop ? 1 : 0);
-            Place(DurationCard, desktop ? 1 : 2, 0);
-            Place(TotalCard, desktop ? 1 : 3, desktop ? 1 : 0);
+            Place(FilesCard, 1 / columns, 1 % columns);
+            Place(DurationCard, 2 / columns, 2 % columns);
+            Place(TotalCard, 3 / columns, 3 % columns);
 
             RecentTitleColumn2.Width = desktop ? GridLength.Auto : new GridLength(0);
             Grid.SetRow(ClearHistoryButton, desktop ? 0 : 1);
