@@ -119,7 +119,10 @@ internal static class Program
         using var manager = CreateManager(new FakeFactory(owned));
         manager.Start();
         await WaitForState(manager, ServerManagerState.Running);
+        Assert(manager.Uptime is { } elapsed && elapsed >= TimeSpan.Zero && elapsed < TimeSpan.FromMinutes(1),
+            "Uptime must refer to the owned receiver process.");
         await manager.StopAsync();
+        Assert(manager.Uptime == null, "A stopped receiver cannot retain uptime.");
         Assert(owned.Killed, "Owned process was not killed.");
         Assert(manager.State == ServerManagerState.Stopped, "Manager did not stop.");
     }
@@ -817,6 +820,17 @@ internal static class Program
         logs.Add("Lost connection to server");
         logs.Add("Lost connection to server");
         Assert(logs.Entries.Count == 1, "Repeated disconnect message was not deduplicated.");
+        const string connected = "Connected to authenticated background server";
+        Assert(NetworkLogService.IsReceiverConnected(connected), "Authenticated connection missing from history.");
+        logs.Add(connected);
+        logs.Add(connected);
+        logs.Add("Server stopped.");
+        logs.Add(connected);
+        Assert(logs.Entries.Count == 4 && logs.Entries[0].Message == connected,
+            "Rapid stop and reconnect must remain visible, but repeated messages must collapse.");
+        for (var i = 0; i < 320; i++) logs.Add($"Test event {i}");
+        Assert(logs.Entries.Count == 300 && logs.Entries[0].Message == "Test event 319",
+            "Keep the bounded log in newest-first order.");
         return Task.CompletedTask;
     }
 

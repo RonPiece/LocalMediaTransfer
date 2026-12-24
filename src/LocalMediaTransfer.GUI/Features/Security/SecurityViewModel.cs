@@ -1,22 +1,18 @@
 using System;
 using System.Collections.ObjectModel;
-using System.Collections.Specialized;
 using System.IO;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.UI.Xaml;
 using LocalMediaTransfer.GUI.AppServices;
-using LocalMediaTransfer.GUI.Models;
 using LocalMediaTransfer.GUI.Services;
 
 namespace LocalMediaTransfer.GUI.Features.Security
 {
     public sealed class SecurityViewModel : ObservableObject
     {
-        private const int MaxHistoryEntries = 120;
-
-        public ObservableCollection<ConnectionEntry> History { get; } = new();
+        public ObservableCollection<TrustedDeviceData> WindowsSenders { get; } = new();
         public ObservableCollection<TrustedDeviceData> TrustedDevices { get; } = new();
 
         private string _token = "";
@@ -57,9 +53,10 @@ namespace LocalMediaTransfer.GUI.Features.Security
         public void ReplaceTrustedDevices(System.Collections.Generic.IReadOnlyList<TrustedDeviceData> devices)
         {
             TrustedDevices.Clear();
+            WindowsSenders.Clear();
             foreach (var device in devices)
             {
-                TrustedDevices.Add(device);
+                (device.ClientType == "windows" ? WindowsSenders : TrustedDevices).Add(device);
             }
         }
 
@@ -175,45 +172,6 @@ namespace LocalMediaTransfer.GUI.Features.Security
             ApplySecurityState(mainWindow);
             mainWindow.AddNetworkLog("HTTPS server identity reset; trusted devices revoked.");
             return true;
-        }
-
-        public void RebuildConnectionHistory(ObservableCollection<LogEntry> logs)
-        {
-            History.Clear();
-            for (int i = logs.Count - 1; i >= 0; i--)
-            {
-                if (ConnectionHistoryMapper.TryMap(logs[i], out var historyEntry))
-                {
-                    History.Insert(0, historyEntry);
-                }
-            }
-            TrimHistory();
-        }
-
-        public void ApplyNetworkLogChange(NotifyCollectionChangedEventArgs e)
-        {
-            if (e.NewItems == null || e.NewItems.Count == 0)
-            {
-                return;
-            }
-
-            foreach (var item in e.NewItems)
-            {
-                if (item is LogEntry logEntry && ConnectionHistoryMapper.TryMap(logEntry, out var historyEntry))
-                {
-                    History.Insert(0, historyEntry);
-                }
-            }
-
-            TrimHistory();
-        }
-
-        private void TrimHistory()
-        {
-            while (History.Count > MaxHistoryEntries)
-            {
-                History.RemoveAt(History.Count - 1);
-            }
         }
     }
 }

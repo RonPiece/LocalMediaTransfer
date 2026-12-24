@@ -2,9 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using LocalMediaTransfer.WindowsClient;
-using System.Collections.Specialized;
 using LocalMediaTransfer.GUI.AppServices;
-using LocalMediaTransfer.GUI.Models;
 using LocalMediaTransfer.GUI.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -13,7 +11,7 @@ using Microsoft.UI.Xaml.Navigation;
 namespace LocalMediaTransfer.GUI.Features.Security
 {
     /// <summary>
-    /// Security page for managing session tokens and viewing connection history.
+    /// Security page for managing session tokens and managing device trust.
     /// </summary>
     public sealed partial class SecurityPage : Page
     {
@@ -31,8 +29,8 @@ namespace LocalMediaTransfer.GUI.Features.Security
             {
                 if (change.PropertyName == nameof(ViewModel.TlsFingerprint)) HideFingerprint();
             };
-            ConnectionHistory.ItemsSource = ViewModel.History;
             TrustedDevicesList.ItemsSource = ViewModel.TrustedDevices;
+            WindowsSenderList.ItemsSource = ViewModel.WindowsSenders;
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -47,8 +45,6 @@ namespace LocalMediaTransfer.GUI.Features.Security
                 _pipeClient = mainWindow.PipeClient;
                 ViewModel.ApplySecurityState(mainWindow);
                 HideFingerprint();
-                ViewModel.RebuildConnectionHistory(mainWindow.NetworkLogs);
-                mainWindow.NetworkLogs.CollectionChanged += OnNetworkLogsChanged;
                 _pipeClient.TrustedDevicesReceived += OnTrustedDevicesReceived;
                 _pipeClient.ConnectionChanged += TrustConnectionChanged;
                 RefreshPairings();
@@ -66,7 +62,6 @@ namespace LocalMediaTransfer.GUI.Features.Security
             {
                 _mainWindow.ReceiverChanged -= RefreshIdentityActions;
                 HideFingerprint();
-                _mainWindow.NetworkLogs.CollectionChanged -= OnNetworkLogsChanged;
                 if (_pipeClient != null) _pipeClient.ConnectionChanged -= TrustConnectionChanged;
                 if (_pipeClient != null) _pipeClient.TrustedDevicesReceived -= OnTrustedDevicesReceived;
             }
@@ -76,9 +71,11 @@ namespace LocalMediaTransfer.GUI.Features.Security
         {
             DispatcherQueue.TryEnqueue(() =>
             {
+                if (_pipeClient?.IsConnected != true) return;
                 ViewModel.ReplaceTrustedDevices(devices);
-                IncomingHint.Text = devices.Count == 0 ? "No devices are paired to send to this PC." :
-                    $"{devices.Count} paired to send to this PC";
+                WindowsSenders.Visibility = ViewModel.WindowsSenders.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                IncomingHint.Text = ViewModel.TrustedDevices.Count == 0 ? "No trusted phones." : "";
+                IncomingHint.Visibility = ViewModel.TrustedDevices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
             });
         }
 
@@ -88,15 +85,17 @@ namespace LocalMediaTransfer.GUI.Features.Security
 
         private void RefreshPairings()
         {
+            IncomingHint.Visibility = Visibility.Visible;
             if (_pipeClient?.IsConnected == true)
             {
-                IncomingHint.Text = "Loading trusted senders…";
+                IncomingHint.Text = "Loading trusted phones…";
                 ViewModel.RefreshTrustedDevices(_pipeClient);
             }
             else
             {
-                ViewModel.TrustedDevices.Clear();
-                IncomingHint.Text = "Start this receiver to see trusted senders.";
+                ViewModel.ReplaceTrustedDevices([]);
+                WindowsSenders.Visibility = Visibility.Collapsed;
+                IncomingHint.Text = "Start this receiver to see trusted phones and Windows senders.";
             }
             try
             {
@@ -271,7 +270,7 @@ namespace LocalMediaTransfer.GUI.Features.Security
             _securityActionPending = true;
             RegenerateTokenButton.IsEnabled = false;
             ResetIdentityButton.IsEnabled = false;
-            TrustedDevicesList.IsEnabled = false;
+            TrustedDevicesList.IsEnabled = WindowsSenderList.IsEnabled = false;
             AutoApproveKnownToggle.IsEnabled = false;
             return true;
         }
@@ -281,43 +280,14 @@ namespace LocalMediaTransfer.GUI.Features.Security
             _securityActionPending = false;
             RegenerateTokenButton.IsEnabled = true;
             RefreshIdentityActions();
-            TrustedDevicesList.IsEnabled = true;
+            TrustedDevicesList.IsEnabled = WindowsSenderList.IsEnabled = true;
             AutoApproveKnownToggle.IsEnabled = true;
-        }
-
-        private void OnNetworkLogsChanged(object? sender, NotifyCollectionChangedEventArgs e)
-        {
-            if (e.Action == NotifyCollectionChangedAction.Reset)
-            {
-                if (_mainWindow != null)
-                {
-                    ViewModel.RebuildConnectionHistory(_mainWindow.NetworkLogs);
-                }
-                return;
-            }
-
-            ViewModel.ApplyNetworkLogChange(e);
-        }
-
-        private void RootLayout_ActualThemeChanged(FrameworkElement sender, object args)
-        {
-            if (_mainWindow != null)
-            {
-                ViewModel.RebuildConnectionHistory(_mainWindow.NetworkLogs);
-            }
         }
 
         private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
         {
             bool useDesktopLayout = ResponsiveLayoutDecisions.UseDesktopPage(e.NewSize.Width);
             RootLayout.Padding = new Thickness(useDesktopLayout ? 24 : 16);
-            SecurityCardsColumn2.Width = useDesktopLayout
-                ? new GridLength(1.2, GridUnitType.Star)
-                : new GridLength(0);
-            SecurityCardsGrid.RowSpacing = useDesktopLayout ? 0 : 16;
-            SecurityCardsGrid.ColumnSpacing = useDesktopLayout ? 16 : 0;
-            Grid.SetRow(HistoryCard, useDesktopLayout ? 0 : 1);
-            Grid.SetColumn(HistoryCard, useDesktopLayout ? 1 : 0);
             IdentityActionsPanel.Orientation = useDesktopLayout
                 ? Orientation.Horizontal
                 : Orientation.Vertical;

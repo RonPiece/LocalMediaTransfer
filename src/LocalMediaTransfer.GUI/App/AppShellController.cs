@@ -229,6 +229,7 @@ namespace LocalMediaTransfer.GUI.AppServices
             _dispatcherQueue.TryEnqueue(async () =>
             {
                 if (IsClosing || _xamlRootProvider() is not { } root) return;
+                AddNetworkLog($"Windows pairing completed: {deviceName}");
                 try { await DialogService.ShowPairingSuccessAsync(root, deviceName); }
                 catch (Exception exception) { App.LogDiagnostic("Windows pairing confirmation", exception.Message); }
             });

@@ -25,6 +25,12 @@ namespace LocalMediaTransfer.GUI.AppServices
 
             var nowUtc = DateTimeOffset.UtcNow;
             var duplicateWindow = GetDuplicateWindowForMessage(message);
+            // Distinct lifecycle transitions can occur within the log deduplication window.
+            if (IsReceiverConnected(message) || message is "Server stopped." or "Lost connection to server")
+            {
+                foreach (var state in new[] { "Connected to authenticated background server", "Connected to background Server", "Server stopped.", "Lost connection to server" })
+                    if (!state.Equals(message, StringComparison.OrdinalIgnoreCase)) _lastNetworkLogByMessage.Remove(state);
+            }
             if (_lastNetworkLogByMessage.TryGetValue(message, out var lastAddedUtc) &&
                 nowUtc - lastAddedUtc < duplicateWindow)
             {
@@ -48,10 +54,14 @@ namespace LocalMediaTransfer.GUI.AppServices
             PruneDeduplicationCache();
         }
 
+        internal static bool IsReceiverConnected(string message) =>
+            message.Equals("Connected to authenticated background server", StringComparison.OrdinalIgnoreCase) ||
+            message.Equals("Connected to background server", StringComparison.OrdinalIgnoreCase);
+
         private static TimeSpan GetDuplicateWindowForMessage(string message)
         {
             return message.Contains("Lost connection to server", StringComparison.OrdinalIgnoreCase) ||
-                   message.Contains("Connected to background Server", StringComparison.OrdinalIgnoreCase)
+                   IsReceiverConnected(message)
                 ? ConnectionLogDuplicateWindow
                 : DuplicateLogWindow;
         }

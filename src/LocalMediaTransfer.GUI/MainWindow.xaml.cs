@@ -92,7 +92,10 @@ namespace LocalMediaTransfer.GUI
             Closed += MainWindow_Closed;
 
             PipeClient.NativeReconnected += name => DispatcherQueue.TryEnqueue(() =>
-                NotifyVerified("Saved PC reconnected", $"{name} verified its pairing. No files have been approved."));
+            {
+                AddNetworkLog($"Saved PC reconnected: {name}");
+                NotifyVerified("Saved PC reconnected", $"{name} verified its pairing. No files have been approved.");
+            });
             ReceiverChanged += PaintReceiverLight;
             ReceiverChanged += () => LiveBadge.Visibility = TransferBusy ? Visibility.Visible : Visibility.Collapsed;
             PipeClient.MetricsReceived += _ => DispatcherQueue.TryEnqueue(() =>
@@ -164,7 +167,7 @@ namespace LocalMediaTransfer.GUI
             {
                 if (restart) await RestartServerAsync("Receiver restart requested.", true);
                 else if (start) ServerManager.Start();
-                else await ServerManager.StopAsync();
+                else { await ServerManager.StopAsync(); AddNetworkLog("Server stopped."); }
                 SetShellStatus(restart || start ? AppShellStatusKind.Starting : AppShellStatusKind.Stopped);
             }
             catch (Exception ex)

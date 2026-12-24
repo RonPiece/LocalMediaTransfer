@@ -19,6 +19,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <StackPanel Grid.Row="0" Spacing="4">
@@ -69,9 +70,13 @@
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </StackPanel>
 
+                        <StackPanel Grid.Row="1" Margin="0,14,0,0" Spacing="4">
+                            <TextBlock Text="Receiver uptime" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <TextBlock x:Name="Uptime" Text="—" FontSize="22" FontWeight="SemiBold" FontFamily="Consolas"/>
+                        </StackPanel>
                         <FontIcon x:Name="ConnectionGlyph"
                                   Grid.Row="1"
-                                  Grid.Column="0"
+                                  Grid.Column="0" HorizontalAlignment="Right"
                                   Glyph="{Binding ConnectionGlyph}"
                                   FontSize="42"
                                   Margin="0,12,0,0"
@@ -140,13 +145,45 @@
                 </Border>
             </Grid>
 
+            <Border Grid.Row="2" Style="{StaticResource LmtCardBorderStyle}" Padding="20,14">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="Connection History" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="HistoryEmpty" Text="No connection events yet." Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <ListView x:Name="ConnectionHistory" SelectionMode="None" Height="96"
+                              AutomationProperties.Name="Connection history" HorizontalContentAlignment="Stretch"
+                              ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollMode="Enabled"
+                              ScrollViewer.HorizontalScrollMode="Disabled">
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <Grid ColumnSpacing="10" Padding="0,4,10,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="20"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <FontIcon FontSize="14" Glyph="{Binding Icon}" Foreground="{Binding IconColor}"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding DeviceInfo}" FontWeight="SemiBold"/>
+                                    <TextBlock Grid.Column="2" Text="{Binding Detail}" TextTrimming="CharacterEllipsis"
+                                               ToolTipService.ToolTip="{Binding Detail}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <TextBlock Grid.Column="3" Text="{Binding Time}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                </StackPanel>
+            </Border>
+
             <Border x:Name="ConnectionLogCard"
-                    Grid.Row="2"
+                    Grid.Row="3"
                     Style="{StaticResource LmtCardBorderStyle}"
                     Padding="20">
                 <StackPanel Spacing="12">
                     <TextBlock Text="Connection Log" FontWeight="SemiBold" />
-                    <ListView x:Name="ConnectionLog" MinHeight="180">
+                    <ListView x:Name="ConnectionLog" Height="232" SelectionMode="None"
+                              HorizontalContentAlignment="Stretch" AutomationProperties.Name="Connection log entries"
+                              ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollMode="Enabled"
+                              ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollMode="Disabled">
                         <ListView.ItemTemplate>
                             <DataTemplate>
                                 <Grid Padding="4" ColumnSpacing="10">
@@ -157,7 +194,7 @@
                                     <TextBlock Grid.Column="0"
                                                Text="{Binding Time}"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                    <TextBlock Grid.Column="1" Text="{Binding Message}" TextWrapping="WrapWholeWords" />
+                                    <TextBlock Grid.Column="1" Text="{Binding Message}" TextWrapping="Wrap" />
                                 </Grid>
                             </DataTemplate>
                         </ListView.ItemTemplate>

@@ -265,10 +265,13 @@
                                         Spacing="8">
                                 <Button x:Name="OpenFolderBtn"
                                         AutomationProperties.Name="Open received files"
-                                        HorizontalAlignment="Stretch"
+                                        Style="{StaticResource LmtReceiverAction}"
                                         Click="OpenUploadFolder_Click">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <SymbolIcon Symbol="Folder"/>
+                                        <Grid Width="16" Height="16" VerticalAlignment="Center">
+                                            <Path Data="M1,4 Q1,3 2,3 H6 L8,5 H14 Q15,5 15,6 V13 H1 Z M1,7 H15"
+                                                  Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1.4" StrokeLineJoin="Round"/>
+                                        </Grid>
                                         <TextBlock Text="Open received files" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>

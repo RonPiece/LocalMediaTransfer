@@ -284,6 +284,7 @@ public sealed partial class SendPage : Page
                 _connectedReceiver = verified;
                 SetState(_sources.Count > 0 ? SendState.FileSelection : SendState.Connected,
                     $"Verified {verified.Name} using its saved pairing. Each transfer needs approval.");
+                _window?.AddNetworkLog($"Windows receiver verified: {verified.Name}");
                 _window?.NotifyVerified("Reconnected", $"{verified.Name} verified your saved pairing.");
             }
             catch (OperationCanceledException) { SetState(SendState.Cancelled, "Connection check canceled."); }
