@@ -186,6 +186,10 @@ namespace LocalMediaTransfer.GUI.Services
 
         private static IReadOnlyList<TransferHistoryData> ParseTransferHistory(JsonElement data)
         {
+            static long? OptionalNumber(JsonElement item, string key, long max = long.MaxValue) =>
+                item.TryGetProperty(key, out var field) && field.ValueKind == JsonValueKind.Number &&
+                field.TryGetInt64(out long value) && value >= 0 && value <= max ? value : null;
+
             var history = new List<TransferHistoryData>();
             foreach (var item in data.EnumerateArray())
             {
@@ -233,6 +237,16 @@ namespace LocalMediaTransfer.GUI.Services
                         "additionalComponentsFiles"),
                     UploadedBytes = PipeValueValidator.NonNegativeLong(item.GetProperty("uploadedBytes").GetInt64(), long.MaxValue, "uploadedBytes"),
                     SkippedBytes = PipeValueValidator.NonNegativeLong(item.GetProperty("skippedBytes").GetInt64(), long.MaxValue, "skippedBytes"),
+                    CheckDurationMs = OptionalNumber(item, "checkDurationMs", 315_576_000_000),
+                    UploadDurationMs = OptionalNumber(item, "uploadDurationMs", 315_576_000_000),
+                    AvoidedBytes = OptionalNumber(item, "avoidedBytes"),
+                    FinalizationDuplicateBytes = OptionalNumber(item, "finalizationDuplicateBytes"),
+                    Retries = (int?)OptionalNumber(item, "retries", int.MaxValue),
+                    SelectedAssets = (int?)OptionalNumber(item, "selectedAssets", int.MaxValue),
+                    ExpandedFiles = (int?)OptionalNumber(item, "expandedFiles", int.MaxValue),
+                    CompletionStatus = item.TryGetProperty("completionStatus", out var status) &&
+                        status.ValueKind == JsonValueKind.String &&
+                        status.GetString() is "completed" or "mixed" or "cancelled" or "fatal" ? status.GetString() : null,
                     TotalDurationMs = PipeValueValidator.NonNegativeLong(item.GetProperty("totalDurationMs").GetInt64(), 315_576_000_000, "totalDurationMs"),
                     AverageSpeedMBps = PipeValueValidator.NonNegativeFinite(item.GetProperty("averageSpeedMBps").GetDouble(), 1_000_000, "averageSpeedMBps"),
                     PeakSpeedMBps = PipeValueValidator.NonNegativeFinite(item.GetProperty("peakSpeedMBps").GetDouble(), 1_000_000, "peakSpeedMBps")

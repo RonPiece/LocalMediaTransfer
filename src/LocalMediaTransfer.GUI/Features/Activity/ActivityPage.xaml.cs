@@ -193,6 +193,35 @@ namespace LocalMediaTransfer.GUI.Features.Activity
             }
         }
 
+        private static void Highlight(object sender, bool active)
+        {
+            if (sender is not Border row) return;
+            row.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[active ? "LmtTint" : "LmtCard"];
+            row.BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[active ? "LmtAccent" : "LmtStroke"];
+        }
+
+        private void Row_Entered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => Highlight(sender, true);
+        private void Row_Exited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => Highlight(sender, false);
+        private void Row_Unloaded(object sender, RoutedEventArgs e) => Highlight(sender, false);
+
+        private Button? _hovered;
+        private void Report_Entered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+        {
+            if (sender is not Button { IsEnabled: true } button) return;
+            _hovered = button;
+            ProtectedCursor = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.Hand);
+        }
+
+        private void ClearReportCursor(object sender)
+        {
+            if (!ReferenceEquals(sender, _hovered)) return;
+            ProtectedCursor = null;
+            _hovered = null;
+        }
+
+        private void Report_Exited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => ClearReportCursor(sender);
+        private void Report_Unloaded(object sender, RoutedEventArgs e) => ClearReportCursor(sender);
+
         private async void Report_Click(object sender, RoutedEventArgs e)
         {
             if (sender is not Button { DataContext: TransferHistoryItem row } || !row.HasReport) return;

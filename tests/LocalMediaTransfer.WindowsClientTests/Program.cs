@@ -14,6 +14,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("transfer source limits and stable IDs", TransferSourceValidation),
     ("maximum native selection uses bounded cancellable workers", BoundedNativeSelection),
     ("retry classification", RetryClassification),
+    ("retry measurement", RetryMeasurement),
     ("invalid certificate pins fail before transport", InvalidCertificatePin),
     ("pinned TLS stalled body cancels", () => PinnedNetworkCancellation.RunAsync(false)),
     ("pinned TLS trickling body cancels", () => PinnedNetworkCancellation.RunAsync(true)),
@@ -284,6 +285,29 @@ static async Task BoundedNativeSelection()
         }
         catch (OperationCanceledException) { }
         Assert(dispatched <= 6, "Cancellation still dispatched unbounded work.");
+    }
+    finally { SafeDelete(root); }
+}
+
+static async Task RetryMeasurement()
+{
+    string root = CreateTestRoot();
+    try
+    {
+        string path = Path.Combine(root, "sample.bin");
+        await File.WriteAllBytesAsync(path, new byte[6]);
+        int attempts = 0;
+        using var client = new HttpClient(new CallbackHandler(_ =>
+            new HttpResponseMessage(++attempts == 1 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK)
+            { Content = new StringContent("{}") })) { BaseAddress = new Uri("https://test.invalid") };
+        long acknowledged = 0;
+        var measurements = new UploadMeasurements(bytes => acknowledged += bytes);
+        await NativeUploadWorker.UploadFileAsync(client, new TransferApproval("test", "test"),
+            new TransferSource("item", path, "sample.bin", 6), 4, false, measurements, CancellationToken.None);
+        var stats = measurements.Snapshot();
+        Assert(attempts == 3 && stats.Retries == 1 && stats.Chunks == 2 && acknowledged == 6 &&
+            stats.AcknowledgedBytes == 6 && stats.LastHttpStatus == 200,
+            "A retry must not inflate acknowledged chunks or bytes.");
     }
     finally { SafeDelete(root); }
 }

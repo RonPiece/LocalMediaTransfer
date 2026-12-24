@@ -81,9 +81,12 @@ public sealed class NativeTransferClient
         if (sources.Any(file => file.SizeBytes > MaximumFileBytes(configuration.ChunkSizeBytes)))
             throw new NativeClientException("file_too_large",
                 "A selected file exceeds the receiver's 10,000-chunk limit. Split it before sending.", false);
+        var approvalTimer = Stopwatch.StartNew();
         TransferApproval approval = await NativeTransferAuthorization.RequestApprovalAsync(
             client, receiver,
             clientSessionId, sources, skipExactDuplicates, cancellationToken);
+        approvalTimer.Stop();
+        long? checkMs = null;
         var telemetry = new NativeTransferTelemetry(client, approval, clientSessionId);
         await telemetry.StartAsync();
         var results = new ConcurrentDictionary<string, TransferFileResult>();
@@ -126,6 +129,7 @@ public sealed class NativeTransferClient
                         () => { Interlocked.Increment(ref terminal); Report(); }, cancellationToken));
                 }
             }
+            checkMs = skipExactDuplicates ? timer.ElapsedMilliseconds : 0;
             TransferSource[] pending = sources
                 .Where(file => !skipped.Contains(file.FileId)).ToArray();
             lock (rate)
@@ -138,13 +142,14 @@ public sealed class NativeTransferClient
                 Math.Clamp(configuration.ParallelFiles, 1, DefaultParallelFiles),
                 async (_, file, workerToken) =>
                 {
+                    var measurements = new UploadMeasurements(bytes => Report(newlyAcknowledged: bytes));
                     try
                     {
                         TransferFileResult result = await NativeUploadWorker.UploadFileAsync(
                             client, approval,
                             file, configuration.ChunkSizeBytes, skipExactDuplicates,
-                            bytes => Report(newlyAcknowledged: bytes),
-                            workerToken);
+                            measurements, workerToken);
+                        result = result with { Stats = measurements.Snapshot() };
                         results[file.FileId] = result;
                         Interlocked.Increment(ref terminal);
                         Report(result);
@@ -152,7 +157,7 @@ public sealed class NativeTransferClient
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                     {
                         results[file.FileId] = new(file.FileId, file.Name,
-                            TransferFileState.Cancelled);
+                            TransferFileState.Cancelled, Stats: measurements.Snapshot());
                         Interlocked.Increment(ref terminal);
                         throw;
                     }
@@ -160,7 +165,7 @@ public sealed class NativeTransferClient
                     {
                         if (IsSessionFatal(exception)) throw;
                         var failed = new TransferFileResult(file.FileId, file.Name,
-                            TransferFileState.Failed, ErrorCode: exception.Code);
+                            TransferFileState.Failed, ErrorCode: exception.Code, Stats: measurements.Snapshot());
                         results[file.FileId] = failed;
                         Interlocked.Increment(ref terminal);
                         Report(failed);
@@ -169,7 +174,7 @@ public sealed class NativeTransferClient
                         UnauthorizedAccessException)
                     {
                         var failed = new TransferFileResult(file.FileId, file.Name,
-                            TransferFileState.Failed, ErrorCode: "file_unavailable");
+                            TransferFileState.Failed, ErrorCode: "file_unavailable", Stats: measurements.Snapshot());
                         results[file.FileId] = failed;
                         Interlocked.Increment(ref terminal);
                         Report(failed);
@@ -184,7 +189,8 @@ public sealed class NativeTransferClient
                 new TransferFileResult(file.FileId, file.Name, TransferFileState.Failed,
                     ErrorCode: "not_processed")).ToArray(),
                 rate.AcknowledgedBytes, AverageMediaMBps(), rate.PeakMBps, false, timer.ElapsedMilliseconds,
-                approval.RequestId, configuration.ChunkSizeBytes, Math.Clamp(configuration.ParallelFiles, 1, DefaultParallelFiles));
+                approval.RequestId, configuration.ChunkSizeBytes, Math.Clamp(configuration.ParallelFiles, 1, DefaultParallelFiles),
+                approvalTimer.ElapsedMilliseconds, checkMs ?? timer.ElapsedMilliseconds, checkMs.HasValue ? planned : null);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -194,7 +200,8 @@ public sealed class NativeTransferClient
                 results.TryGetValue(file.FileId, out TransferFileResult? result) ? result :
                 new TransferFileResult(file.FileId, file.Name, TransferFileState.Cancelled))
                 .ToArray(), rate.AcknowledgedBytes, AverageMediaMBps(), rate.PeakMBps, true, timer.ElapsedMilliseconds,
-                approval.RequestId, configuration.ChunkSizeBytes, Math.Clamp(configuration.ParallelFiles, 1, DefaultParallelFiles));
+                approval.RequestId, configuration.ChunkSizeBytes, Math.Clamp(configuration.ParallelFiles, 1, DefaultParallelFiles),
+                approvalTimer.ElapsedMilliseconds, checkMs ?? timer.ElapsedMilliseconds, checkMs.HasValue ? planned : null);
         }
         finally
         {

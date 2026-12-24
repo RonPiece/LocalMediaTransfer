@@ -591,6 +591,8 @@ public sealed partial class SendPage : Page
             if (!acceptProgress || value.AcknowledgedBytes < acknowledged || (value.Checking && payloadStarted)) return;
             payloadStarted |= !value.Checking;
             acknowledged = value.AcknowledgedBytes;
+            attempt = attempt with { ProcessedFiles = value.TerminalFiles,
+                LastPhase = value.Checking ? "duplicate check" : "upload" };
             if (!value.Checking) planned = value.PlannedBytes;
             if (_state != SendState.Uploading) SetState(SendState.Uploading, "Sending files");
             TransferHeading.Text = value.Checking ? $"Checking duplicates on {receiver.Name}" :
@@ -614,7 +616,9 @@ public sealed partial class SendPage : Page
         });
         try
         {
+            attempt = attempt with { LastPhase = "verify receiver" };
             _connectedReceiver = await _pairing.VerifyReceiverAsync(receiver, _activity.Token);
+            attempt = attempt with { LastPhase = "configuration and approval" };
             receiver = _connectedReceiver;
             NativeTransferSummary summary = await new NativeTransferClient().SendSelectionAsync(
                 _connectedReceiver, _sources, skipExact,
@@ -648,9 +652,12 @@ public sealed partial class SendPage : Page
                     }, rowsById.TryGetValue(file.FileId, out var rowIndex) ? _files[rowIndex].LocalPath : null)).ToArray();
             var sizes = _sources.ToDictionary(f => f.FileId, f => f.SizeBytes);
             var items = summary.Files.Select((f, index) => new TransferReport.Item(index + 1, sizes[f.FileId],
-                f.State.ToString(), f.ErrorCode, f.SavedName != null && f.SavedName != f.Name)).ToArray();
+                f.State.ToString(), f.ErrorCode, f.State == TransferFileState.Completed ? f.SavedName != null && f.SavedName != f.Name : null,
+                f.Stats?.AcknowledgedBytes, f.Stats?.Chunks, f.Stats?.Retries, f.Stats?.ElapsedMs, f.Stats?.LastHttpStatus,
+                f.State == TransferFileState.Skipped ? (f.Stats == null ? "preflight" : "finalization") : null)).ToArray();
             var context = attempt with { Correlation = TransferReport.Correlate(summary.RequestId), Items = items,
-                PlannedBytes = summary.Files.Where(f => f.State != TransferFileState.Skipped).Sum(f => sizes[f.FileId]),
+                PlannedBytes = summary.PlannedBytes, ApprovalMs = summary.ApprovalMs, DuplicateCheckMs = summary.CheckMs,
+                LastPhase = summary.Cancelled ? attempt.LastPhase : "finished", ProcessedFiles = summary.Files.Count - cancelled,
                 ChunkBytes = summary.ChunkBytes, ParallelFiles = summary.ParallelFiles };
             if (!summary.Cancelled && failed == 0)
             {
@@ -710,7 +717,8 @@ public sealed partial class SendPage : Page
             SetError(exception.Message);
             await TransferReports.SaveAsync(false, "Transfer failed", null, null, null,
                 exception is NativeClientException native ? native.Code : exception.GetType().Name, acknowledged,
-                attempt with { PlannedBytes = planned });
+                attempt with { PlannedBytes = planned, HttpStatus = (int?)(exception as NativeClientException)?.StatusCode,
+                    Retryable = (exception as NativeClientException)?.Retryable });
         }
         finally
         {

@@ -303,7 +303,9 @@ namespace LocalMediaTransfer.GUI.AppServices
                         completedBytes: result.Totals?.SavedBytes ?? saved.Sum(file => file.SizeBytes), timing: result.Timing,
                         context: new(TransferReport.Correlate(result.RequestId), "Running", null,
                             result.Files.Select((f, i) => new TransferReport.Item(i + 1, f.SizeBytes, f.State)).ToArray(),
-                            SelectedFiles: received + skipped + remaining));
+                            SelectedFiles: received + skipped + remaining,
+                            SelectedBytes: result.Files.Count == received + skipped + remaining ? result.Files.Sum(f => f.SizeBytes) : null,
+                            LastPhase: result.Outcome, ProcessedFiles: received + skipped));
                 }
                 catch (Exception exception) { App.LogDiagnostic("Incoming transfer result", exception.Message); }
             });

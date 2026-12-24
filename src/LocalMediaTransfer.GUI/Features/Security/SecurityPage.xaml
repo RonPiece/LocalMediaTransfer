@@ -2,6 +2,7 @@
 <Page
     x:Class="LocalMediaTransfer.GUI.Features.Security.SecurityPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:ui="using:LocalMediaTransfer.GUI.AppServices"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Background="{ThemeResource LmtPage}"
     SizeChanged="Page_SizeChanged">
@@ -102,12 +103,7 @@
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                TextWrapping="WrapWholeWords" />
 
-                    <TextBox x:Name="TokenDisplay"
-                             Text="{Binding Token, Mode=OneWay}"
-                             IsReadOnly="True"
-                             FontFamily="Consolas"
-                             TextWrapping="NoWrap" FontSize="13" Padding="10,7" VerticalContentAlignment="Center"
-                             AutomationProperties.Name="Session token" />
+                    <ui:MaskedValue x:Name="TokenDisplay"/>
 
                     <StackPanel x:Name="TokenActionsPanel" Orientation="Vertical" Spacing="8">
                         <Button x:Name="RegenerateTokenButton"
@@ -131,23 +127,7 @@
                     <TextBlock Text="Native mobile and Windows apps pin this certificate fingerprint. Resetting it revokes every trusted device and requires pairing again."
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                     <TextBlock Text="SHA-256 fingerprint" FontSize="12" />
-                    <Border BorderThickness="1" BorderBrush="{ThemeResource LmtStroke}" CornerRadius="6"
-                            Background="{ThemeResource ControlFillColorDefaultBrush}" Padding="10,2,2,2">
-                        <Grid ColumnSpacing="8">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                            <TextBlock x:Name="TlsFingerprintDisplay" FontFamily="Consolas" TextWrapping="Wrap"
-                                       VerticalAlignment="Center" IsTextSelectionEnabled="True"/>
-                            <Button Grid.Column="1" x:Name="RevealFingerprint" Style="{StaticResource SubtleButtonStyle}"
-                                    Width="38" Height="36" Padding="0" Click="RevealFingerprint_Click"
-                                    AutomationProperties.Name="Show SHA-256 fingerprint" ToolTipService.ToolTip="Show SHA-256 fingerprint">
-                                <Grid Width="22" Height="22">
-                                    <Path Data="M1,11 Q11,-3 21,11 Q11,25 1,11 Z" Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1.6"/>
-                                    <Ellipse Width="6" Height="6" Fill="{ThemeResource TextFillColorPrimaryBrush}"/>
-                                    <Path x:Name="EyeSlash" Visibility="Collapsed" Data="M2,2 L20,20" Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="2"/>
-                                </Grid>
-                            </Button>
-                        </Grid>
-                    </Border>
+                    <ui:MaskedValue x:Name="TlsFingerprintDisplay"/>
                     <TextBlock x:Name="TlsPortsDisplay" Text="{Binding TlsPorts}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <TextBlock x:Name="TlsExpiryDisplay" Text="{Binding TlsExpiry}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <StackPanel x:Name="IdentityActionsPanel" Orientation="Vertical" Spacing="8">

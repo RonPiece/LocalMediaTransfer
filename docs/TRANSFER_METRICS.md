@@ -161,3 +161,20 @@ tracker and does not include multipart encoding overhead.
 - Live state stores current, average, and peak as separate values. Completion
   consumes the immutable `UploadSummary`; it must not reconstruct final rates
   from a possibly stale render closure.
+
+## Windows Activity JSON v3
+
+Read the summary first. Diagnostics use bytes, milliseconds and decimal MB/s.
+Null indicates unavailable measurements. Older reports remain readable.
+
+- Windows sender approval time includes manifest submission and waiting for consent.
+  Duplicate checks precede payload planning. Only preflight skips avoid the entire upload.
+  Finalization skips can have acknowledged bytes even though no new file was saved.
+- Acknowledged chunks count successful responses once. Retries count additional chunk
+  attempts. Per-file elapsed times can overlap. Compare completed bytes with acknowledged
+  bytes and the last phase before interpreting a cancellation or partial failure.
+- Mobile and browser exports use receiver history. Optional fields include asset expansion,
+  retries, check and upload durations, avoided bytes and finalization duplicates.
+  Per-file details are unavailable from this history.
+- Use the correlation value for troubleshooting. Keep filenames, paths, device addresses,
+  raw session identifiers, credentials and remote error text out of reports.

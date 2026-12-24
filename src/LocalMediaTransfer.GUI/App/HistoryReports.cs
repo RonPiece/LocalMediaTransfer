@@ -63,13 +63,20 @@ internal static class HistoryReports
             summary = new
             {
                 direction = "received", completedUtc = completed,
+                outcome = session.CompletionStatus ?? "unknown",
+                selectedSize = TransferReport.FormatSize(session.SelectedBytes), retryCount = session.Retries,
                 files = new { completed = session.UploadedFiles, skipped = session.SkippedFiles, failed = session.FailedFiles },
                 completedBytes = session.UploadedBytes, size = TransferReport.FormatSize(session.UploadedBytes),
                 durationAndSpeed = TransferReport.Format(new(session.TotalDurationMs, session.AverageSpeedMBps, session.PeakSpeedMBps))
             },
             diagnostics = new
             {
-                schemaVersion = 2, source = "Receiver history", environment = ApplicationEnvironment.Current.Name,
+                schemaVersion = 3, source = "Receiver history", transport = "Mobile or browser",
+                exportedUtc = DateTimeOffset.UtcNow, exporterVersion = typeof(HistoryReports).Assembly.GetName().Version?.ToString(),
+                timingSource = "client", rateUnit = "decimal MB/s", durationUnit = "milliseconds",
+                session.CheckDurationMs, session.UploadDurationMs, session.Retries, session.SelectedAssets,
+                session.ExpandedFiles, session.AvoidedBytes, session.FinalizationDuplicateBytes,
+                fileDetailsAvailable = false, environment = ApplicationEnvironment.Current.Name,
                 correlation = TransferReport.Correlate(session.SessionId),
                 session.SelectedFiles, session.SelectedBytes, session.SelectedMediaFiles, session.SelectedMediaBytes,
                 session.AdditionalComponentsFiles, session.AdditionalComponentsBytes, session.SkippedBytes,
@@ -82,7 +89,7 @@ internal static class HistoryReports
     {
         string folder = Path.Combine(reports, "Mobile");
         Directory.CreateDirectory(folder);
-        string path = Path.Combine(folder, $"{session.CompletedAt}-{TransferReport.Correlate(session.SessionId)}.json");
+        string path = Path.Combine(folder, $"{session.CompletedAt}-{TransferReport.Correlate(session.SessionId)}-v3.json");
         string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {

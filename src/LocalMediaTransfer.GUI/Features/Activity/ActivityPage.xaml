@@ -8,8 +8,13 @@
     SizeChanged="Page_SizeChanged">
 
     <Page.Resources>
+        <Style x:Key="HistoryReportButton" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+            <Setter Property="Padding" Value="12,6"/>
+            <Setter Property="CornerRadius" Value="6"/>
+        </Style>
         <DataTemplate x:Key="WideTransferItemTemplate">
-            <Border BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+            <Border Background="Transparent" PointerEntered="Row_Entered" PointerExited="Row_Exited"
+                    Unloaded="Row_Unloaded" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                     BorderThickness="1" CornerRadius="8" Margin="4" Padding="12">
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
@@ -30,13 +35,15 @@
                         <TextBlock Text="{Binding PeakSpeed}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
                     <TextBlock Grid.Column="3" Text="{Binding Time}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <Button Content="{Binding ReportAction}" AutomationProperties.HelpText="{Binding ReportHint}" ToolTipService.ToolTip="{Binding ReportHint}" IsEnabled="{Binding HasReport}" Click="Report_Click" VerticalAlignment="Center" Grid.Column="4" HorizontalAlignment="Right"/>
+                    <Button Style="{StaticResource HistoryReportButton}" Content="{Binding ReportAction}"
+                            PointerEntered="Report_Entered" PointerExited="Report_Exited" Unloaded="Report_Unloaded" AutomationProperties.HelpText="{Binding ReportHint}" ToolTipService.ToolTip="{Binding ReportHint}" IsEnabled="{Binding HasReport}" Click="Report_Click" VerticalAlignment="Center" Grid.Column="4" HorizontalAlignment="Right"/>
                 </Grid>
             </Border>
         </DataTemplate>
 
         <DataTemplate x:Key="NarrowTransferItemTemplate">
-            <Border BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
+            <Border Background="Transparent" PointerEntered="Row_Entered" PointerExited="Row_Exited"
+                    Unloaded="Row_Unloaded" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
                     BorderThickness="1" CornerRadius="8" Margin="4" Padding="12">
                 <StackPanel Spacing="4">
                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
@@ -46,7 +53,8 @@
                     <TextBlock Text="{Binding AverageSpeed}" />
                     <TextBlock Text="{Binding PeakSpeed}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <TextBlock Text="{Binding Time}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <Button Content="{Binding ReportAction}" AutomationProperties.HelpText="{Binding ReportHint}" ToolTipService.ToolTip="{Binding ReportHint}" IsEnabled="{Binding HasReport}" Click="Report_Click" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                    <Button Style="{StaticResource HistoryReportButton}" Content="{Binding ReportAction}"
+                            PointerEntered="Report_Entered" PointerExited="Report_Exited" Unloaded="Report_Unloaded" AutomationProperties.HelpText="{Binding ReportHint}" ToolTipService.ToolTip="{Binding ReportHint}" IsEnabled="{Binding HasReport}" Click="Report_Click" VerticalAlignment="Center" HorizontalAlignment="Left"/>
                 </StackPanel>
             </Border>
         </DataTemplate>

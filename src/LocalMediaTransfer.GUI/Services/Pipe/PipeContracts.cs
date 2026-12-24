@@ -186,6 +186,14 @@ namespace LocalMediaTransfer.GUI.Services
         public int AdditionalComponentsFiles { get; set; }
         public long UploadedBytes { get; set; }
         public long SkippedBytes { get; set; }
+        public long? CheckDurationMs { get; init; }
+        public long? UploadDurationMs { get; init; }
+        public long? AvoidedBytes { get; init; }
+        public long? FinalizationDuplicateBytes { get; init; }
+        public int? Retries { get; init; }
+        public int? SelectedAssets { get; init; }
+        public int? ExpandedFiles { get; init; }
+        public string? CompletionStatus { get; init; }
         public long TotalDurationMs { get; set; }
         public double AverageSpeedMBps { get; set; }
         public double PeakSpeedMBps { get; set; }

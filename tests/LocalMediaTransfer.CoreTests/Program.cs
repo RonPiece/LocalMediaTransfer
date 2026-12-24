@@ -1226,6 +1226,28 @@ internal static class Program
         Directory.CreateDirectory(folder);
         try
         {
+            var parsed = PipeMessageParser.Parse(JsonSerializer.Serialize(new
+            {
+                type = "transfer_history",
+                data = new[] { new {
+                    sessionId = "mobile-test", completedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    selectedFiles = 2, uploadedFiles = 1, skippedFiles = 1, failedFiles = 0,
+                    selectedBytes = 300, uploadedBytes = 200, skippedBytes = 100,
+                    totalDurationMs = 2000, averageSpeedMBps = 1.5, peakSpeedMBps = 2.5,
+                    retries = 1, checkDurationMs = 500, uploadDurationMs = 1500, avoidedBytes = 100,
+                    finalizationDuplicateBytes = 0, selectedAssets = 2, expandedFiles = 2,
+                    completionStatus = "mixed", clientIp = "private-test"
+                } }
+            }));
+            Assert(parsed.Success, "Extended mobile history must parse.");
+            var mobile = HistoryReports.MobileJson(((IReadOnlyList<TransferHistoryData>)parsed.Message!.Payload!)[0]);
+            using var history = JsonDocument.Parse(mobile);
+            var metrics = history.RootElement.GetProperty("diagnostics");
+            Assert(metrics.GetProperty("avoidedBytes").GetInt64() == 100 &&
+                metrics.GetProperty("uploadDurationMs").GetInt64() == 1500 &&
+                history.RootElement.GetProperty("summary").GetProperty("retryCount").GetInt32() == 1 &&
+                !mobile.Contains("private-test") && !mobile.Contains("mobile-test"),
+                "Preserve optional mobile measurements without exposing identifiers.");
             var first = new TransferHistoryData { SessionId = "private-one", CompletedAt = 1000, UploadedFiles = 1, UploadedBytes = 64 };
             var second = new TransferHistoryData { SessionId = "private-two", CompletedAt = 1000, UploadedFiles = 2, UploadedBytes = 128 };
             var rows = DashboardPresentation.ToTransferItems([first, second]);
@@ -1262,12 +1284,18 @@ internal static class Program
             SendStateMachine.DisplayName(null, null, "192.168.1.2") == "192.168.1.2" &&
             SendStateMachine.DisplayName("Office", null, null) == "Office", "Prefer a real device name.");
         var context = new TransferReport.Context(TransferReport.Correlate("test-request"), "Stopped", true,
-            [new(1, 19, "Skipped"), new(2, 100, "Completed", "untrusted message")]);
+            [new(1, 19, "Skipped", DuplicateStage: "preflight"),
+             new(2, 100, "Completed", "untrusted message", AcknowledgedBytes: 100,
+                 Chunks: 2, Retries: 1, ElapsedMs: 25, LastHttpStatus: 200)], PlannedBytes: 100);
         var details = TransferReport.Serialize(DateTimeOffset.UtcNow, "sent", "Transfer complete",
             new(1,1,0), 100, new(2000,1,2), null, 100, context);
         using var diag = JsonDocument.Parse(details);
         var data = diag.RootElement.GetProperty("diagnostics");
-        Assert(data.GetProperty("schemaVersion").GetInt32() == 2 && data.GetProperty("skippedBytes").GetInt64() == 19 &&
+        Assert(data.GetProperty("acknowledgedChunks").GetInt32() == 2 &&
+            data.GetProperty("payloadPercent").GetDouble() == 100 &&
+            data.GetProperty("fileStatistics").GetProperty("skippedBeforeUploadBytes").GetInt64() == 19 &&
+            diag.RootElement.GetProperty("summary").GetProperty("retryCount").GetInt32() == 1 &&
+            data.GetProperty("schemaVersion").GetInt32() == 3 && data.GetProperty("skippedBytes").GetInt64() == 19 &&
             data.GetProperty("completedBytesMatchAcknowledged").GetBoolean() && !details.Contains("test-request") && !details.Contains("untrusted message"),
             "Diagnostics must preserve count and byte meaning while omitting raw request identifiers.");
         var json = TransferReport.Serialize(DateTimeOffset.UtcNow, "sent", "Transfer complete",
