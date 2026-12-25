@@ -341,6 +341,8 @@ const lmtController = {
                 for (let i = 0; i < this.CONCURRENCY; i++) {
                     workers.push(this.worker());
                 }
+                // Workers claim their first file before yielding. Show the count even if progress events are delayed.
+                window.TransferView?.renderActivity(this.getSnapshot());
                 await Promise.all(workers);
             }
             this.uploadDurationMs = Date.now() - uploadStartedAt;
