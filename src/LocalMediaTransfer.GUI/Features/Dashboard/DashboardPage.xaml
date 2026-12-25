@@ -2,8 +2,9 @@
 <Page
     x:Class="LocalMediaTransfer.GUI.Features.Dashboard.DashboardPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:ui="using:LocalMediaTransfer.GUI.AppServices"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
+    Background="{ThemeResource LmtPage}"
     SizeChanged="Page_SizeChanged">
 
     <ScrollViewer x:Name="PageScrollViewer"
@@ -20,51 +21,55 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <StackPanel Grid.Row="0" Spacing="4">
-                <TextBlock Text="Receive" Style="{StaticResource TitleTextBlockStyle}" />
-                <TextBlock Text="Choose how another device will connect to this computer"
-                           Style="{StaticResource SubtitleTextBlockStyle}"
-                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-            </StackPanel>
+            <Grid>
+                <TextBlock Text="Receive" Style="{StaticResource LmtHeading}"/>
+                <Border x:Name="ReadinessBadge" Style="{StaticResource LmtBadge}" HorizontalAlignment="Right">
+                    <TextBlock x:Name="Readiness" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{ThemeResource LmtAccent}" AutomationProperties.LiveSetting="Polite"/>
+                </Border>
+            </Grid>
 
             <Border Grid.Row="1"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    CornerRadius="8"
+                    Style="{StaticResource LmtCardBorderStyle}"
                     Padding="18">
                 <StackPanel Spacing="12">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <SymbolIcon Symbol="Download" />
-                        <TextBlock Text="Receive from a Windows computer"
-                                   FontWeight="SemiBold"
-                                   VerticalAlignment="Center" />
-                    </StackPanel>
-                    <TextBlock x:Name="NativeReceiverStatus"
-                               Text="Ready. Every incoming Windows transfer requires your approval."
-                               TextWrapping="Wrap"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <TextBlock x:Name="PendingApprovalsText"
-                               Text="No approvals pending"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <StackPanel x:Name="NativeReceiverActions"
-                                Orientation="Horizontal"
-                                Spacing="8">
-                        <Button x:Name="PairWindowsButton"
-                                Content="Pair a Windows computer"
-                                Click="PairWindows_Click"
-                                AutomationProperties.Name="Open Windows computer pairing for two minutes" />
-                        <Button x:Name="CloseWindowsPairingButton"
-                                Content="Close pairing"
-                                Click="CloseWindowsPairing_Click"
-                                Visibility="Collapsed"
-                                AutomationProperties.Name="Close Windows computer pairing now" />
-                        <ToggleSwitch x:Name="NearbyReceiverToggle"
-                                      Header="Allow nearby Windows discovery"
-                                      Toggled="NearbyReceiverToggle_Toggled"
-                                      AutomationProperties.Name="Allow nearby Windows computers to discover this receiver" />
-                    </StackPanel>
-                    <TextBlock Text="Requests wait in a secure approval queue. You can minimize the app while receiving."
-                               TextWrapping="Wrap"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Text="Receive from a Windows computer" FontSize="16" FontWeight="SemiBold"/>
+                    <Border Style="{StaticResource LmtRow}" ui:RowFeedback.Enabled="True">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource LmtBadge}" Padding="10"><FontIcon Glyph="&#xE7F8;" Foreground="{ThemeResource LmtAccent}"/></Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="New computers" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="NativeReceiverStatus" TextWrapping="Wrap" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                <Button x:Name="PairWindowsButton" Content="Open pairing" Width="154" Style="{StaticResource LmtPrimary}"
+                                        Click="PairWindows_Click" AutomationProperties.Name="Open Windows computer pairing for two minutes"/>
+                                <Button x:Name="CloseWindowsPairingButton" Content="Close pairing" Width="154"
+                                        Click="CloseWindowsPairing_Click" Visibility="Collapsed" AutomationProperties.Name="Close Windows computer pairing now"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Style="{StaticResource LmtRow}" ui:RowFeedback.Enabled="True">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource LmtBadge}" Padding="10"><SymbolIcon Symbol="ProtectedDocument" Foreground="{ThemeResource LmtAccent}"/></Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="Paired computers" FontWeight="SemiBold"/>
+                                <TextBlock Text="Saved PCs can reconnect. You approve each transfer." FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock x:Name="PendingApprovalsText" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                            <Button Grid.Column="2" Width="154" Content="Manage devices" Click="ManageDevices_Click"/>
+                        </Grid>
+                    </Border>
+                    <Grid>
+                        <StackPanel Margin="0,0,74,0" VerticalAlignment="Center">
+                            <TextBlock Text="Nearby Windows discovery" FontWeight="SemiBold"/>
+                            <TextBlock Text="Let nearby devices find this PC. New connections still need approval." TextWrapping="Wrap" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                        <ToggleSwitch x:Name="NearbyReceiverToggle" HorizontalAlignment="Right" OnContent="" OffContent="" MinWidth="0"
+                                      Toggled="NearbyReceiverToggle_Toggled" AutomationProperties.Name="Allow nearby Windows computers to discover this receiver"/>
+                    </Grid>
                 </StackPanel>
             </Border>
 
@@ -84,49 +89,81 @@
                 <Border x:Name="QrCard"
                         Grid.Row="0"
                         Grid.Column="0"
-                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                        CornerRadius="8"
+                        Style="{StaticResource LmtCardBorderStyle}"
                         Padding="18"
                         MinWidth="0">
-                    <StackPanel Spacing="12">
+                    <Grid RowSpacing="12">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
                         <StackPanel Orientation="Horizontal" Spacing="8">
-                            <SymbolIcon Symbol="CellPhone" />
-                            <TextBlock Text="Connect a phone"
+                            <Border Style="{StaticResource LmtBadge}" Padding="9"><SymbolIcon Symbol="CellPhone" Foreground="{ThemeResource LmtAccent}"/></Border>
+                            <TextBlock Text="Connect a phone" FontSize="16"
                                        FontWeight="SemiBold"
                                        VerticalAlignment="Center" />
                         </StackPanel>
-                        <TextBlock Text="Open Local Media Transfer on your phone and scan this pairing code."
+                        <TextBlock Grid.Row="1" Text="Open Local Media Transfer on your phone and scan this pairing code."
                                    TextWrapping="Wrap"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <Image x:Name="QrCodeImage"
-                               Width="210"
-                               Height="210"
+                        <Image x:Name="QrCodeImage" Grid.Row="2" VerticalAlignment="Center"
+                               Width="208"
+                               Height="208"
                                MinWidth="150"
                                MinHeight="150"
                                HorizontalAlignment="Center"
                                AutomationProperties.Name="Phone pairing QR code" />
-                        <TextBlock Text="This code is for the installed mobile app. Browser users need the separate one-time link."
+                        <TextBlock Grid.Row="3" Text="This code is for the installed mobile app. Browser users need the separate one-time link."
                                    FontSize="12"
                                    TextWrapping="Wrap"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
+                    </Grid>
                 </Border>
 
                 <StackPanel x:Name="SecondaryMethodsPanel"
                             Grid.Row="1"
                             Grid.Column="0"
                             Spacing="14">
-                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                            CornerRadius="8"
+                    <Border x:Name="ControlsCard" Style="{StaticResource LmtCardBorderStyle}"
+                            Padding="18">
+                        <StackPanel Spacing="12">
+                            <TextBlock Text="Receiver controls" FontWeight="SemiBold" />
+                            <TextBlock Text="Manage incoming transfers on this PC."
+                                       TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <StackPanel x:Name="ReceiverControlActions"
+                                        Orientation="Vertical"
+                                        Spacing="8">
+                                <Button x:Name="OpenFolderBtn"
+                                        AutomationProperties.Name="Open received files"
+                                        Style="{StaticResource LmtReceiverAction}"
+                                        Click="OpenUploadFolder_Click">
+                                    <StackPanel Style="{StaticResource ReceiverActionContent}">
+                                        <Grid Width="16" Height="16" VerticalAlignment="Center">
+                                            <Path Data="M1,4 Q1,3 2,3 H6 L8,5 H14 Q15,5 15,6 V13 H1 Z M1,7 H15"
+                                                  Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1.4" StrokeLineJoin="Round"/>
+                                        </Grid>
+                                        <TextBlock Text="Open received files" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                                <ui:ReceiverControls/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                    <Border x:Name="BrowserCard" Style="{StaticResource LmtCardBorderStyle}"
                             Padding="18">
                         <StackPanel Spacing="12">
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <SymbolIcon Symbol="World" />
-                                <TextBlock Text="Browser transfer"
+                                <Border Style="{StaticResource LmtBadge}" Padding="9"><Grid Width="22" Height="20">
+                                    <Path Data="M2,2 H20 V18 H2 Z M2,7 H20 M5,4.5 H6 M8,4.5 H9" Stroke="{ThemeResource LmtAccent}" StrokeThickness="1.6" StrokeLineJoin="Round"/>
+                                </Grid></Border>
+                                <TextBlock Text="Browser transfer" FontSize="16"
                                            FontWeight="SemiBold"
                                            VerticalAlignment="Center" />
                             </StackPanel>
-                            <TextBlock Text="Compatibility option for a device that cannot install the app."
+                            <TextBlock Text="Create a one-time link for a device without the app."
                                        TextWrapping="Wrap"
                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             <Button x:Name="BrowserTransferButton"
@@ -147,7 +184,7 @@
                                             Opened="BrowserTransferFlyout_Opened">
                                         <StackPanel Width="370" MaxWidth="370" Spacing="12">
                                             <TextBlock Text="Browser transfer (compatibility)"
-                                                       Style="{StaticResource SubtitleTextBlockStyle}"
+                                                       Style="{StaticResource LmtSectionSubtitleTextStyle}"
                                                        FontWeight="SemiBold" />
                                             <TextBlock Text="Create a link only when another device is ready. It remains valid for up to five minutes and is consumed after its first successful use."
                                                        TextWrapping="Wrap"
@@ -251,34 +288,6 @@
                                     </Flyout>
                                 </Button.Flyout>
                             </Button>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                            CornerRadius="8"
-                            Padding="18">
-                        <StackPanel Spacing="12">
-                            <TextBlock Text="Receiver controls" FontWeight="SemiBold" />
-                            <TextBlock Text="Open received files or manage the local receiver service."
-                                       TextWrapping="Wrap"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <StackPanel x:Name="ReceiverControlActions"
-                                        Orientation="Vertical"
-                                        Spacing="8">
-                                <Button x:Name="OpenFolderBtn"
-                                        Content="Open received files"
-                                        HorizontalAlignment="Stretch"
-                                        Click="OpenUploadFolder_Click" />
-                                <Button x:Name="RestartServerBtn"
-                                        Content="Restart receiver"
-                                        HorizontalAlignment="Stretch"
-                                        Click="RestartServer_Click" />
-                                <Button x:Name="StopServerBtn"
-                                        Content="Stop receiver"
-                                        ToolTipService.ToolTip="Stops the receiver service started by this app."
-                                        HorizontalAlignment="Stretch"
-                                        Click="StopServer_Click" />
-                            </StackPanel>
                         </StackPanel>
                     </Border>
                 </StackPanel>

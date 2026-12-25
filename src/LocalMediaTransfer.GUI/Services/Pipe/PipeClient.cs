@@ -19,6 +19,7 @@ namespace LocalMediaTransfer.GUI.Services
         private readonly PipeConnectionLoop _connectionLoop;
         private readonly ConcurrentDictionary<string, TaskCompletionSource<PipeCommandAcknowledgement>>
             _pendingCommands = new();
+        private readonly NativeFilePages _pages = new();
         private bool _disposed;
         private long _browserLinkConsumptionVersion;
         private readonly object _metricsGate = new();
@@ -63,7 +64,10 @@ namespace LocalMediaTransfer.GUI.Services
         public event Action<IReadOnlyList<TransferHistoryData>>? TransferHistoryReceived;
         public event Action<PairingRequestData>? PairingRequested;
         public event Action<NativePairingRequestData>? NativePairingRequested;
+        public event Action<string>? NativePairingCompleted;
+        public event Action<string>? NativeReconnected;
         public event Action<NativeTransferRequestData>? NativeTransferRequested;
+        public event Action<NativeTransferResultData>? NativeTransferResultReceived;
         public event Action<IReadOnlyList<TrustedDeviceData>>? TrustedDevicesReceived;
         public event Action<long>? BrowserLinkConsumed;
         public event Action<bool>? ConnectionChanged;
@@ -223,8 +227,27 @@ namespace LocalMediaTransfer.GUI.Services
                 case PipeMessageKind.NativePairingRequest:
                     NativePairingRequested?.Invoke((NativePairingRequestData)message.Payload!);
                     break;
+                case PipeMessageKind.NativeReconnected:
+                    NativeReconnected?.Invoke((string)message.Payload!);
+                    break;
+                case PipeMessageKind.NativePairingComplete:
+                    NativePairingCompleted?.Invoke((string)message.Payload!);
+                    break;
                 case PipeMessageKind.NativeTransferRequest:
-                    NativeTransferRequested?.Invoke((NativeTransferRequestData)message.Payload!);
+                    var request = (NativeTransferRequestData)message.Payload!;
+                    if (_pages.Take(request.RequestId, request.FileCount, true) is { } manifest)
+                        request.FileNames = manifest.ConvertAll(file => file.Name);
+                    NativeTransferRequested?.Invoke(request);
+                    break;
+                case PipeMessageKind.NativeFilePage:
+                    _pages.Add((NativeFilePage)message.Payload!);
+                    break;
+                case PipeMessageKind.NativeTransferResult:
+                    var transfer = (NativeTransferResultData)message.Payload!;
+                    if (transfer.Totals is { } totals &&
+                        _pages.Take(transfer.RequestId, totals.Received + totals.Skipped + totals.NotReceived, false) is { } files)
+                        transfer = transfer with { Files = files };
+                    NativeTransferResultReceived?.Invoke(transfer);
                     break;
                 case PipeMessageKind.TrustedDevices:
                     TrustedDevicesReceived?.Invoke((IReadOnlyList<TrustedDeviceData>)message.Payload!);

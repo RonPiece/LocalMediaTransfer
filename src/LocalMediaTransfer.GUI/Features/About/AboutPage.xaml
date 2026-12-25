@@ -3,7 +3,7 @@
     x:Class="LocalMediaTransfer.GUI.Features.About.AboutPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Background="{ThemeResource ApplicationPageBackgroundThemeBrush}"
+    Background="{ThemeResource LmtPage}"
     SizeChanged="Page_SizeChanged">
 
     <ScrollViewer x:Name="PageScrollViewer"
@@ -21,35 +21,29 @@
             </Grid.RowDefinitions>
 
             <StackPanel Grid.Row="0" Spacing="4">
-                <TextBlock Text="About" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock Text="About" Style="{StaticResource LmtHeading}" />
                 <TextBlock Text="Application information, support, and open-source resources"
-                           Style="{StaticResource SubtitleTextBlockStyle}"
+                           Style="{StaticResource LmtSectionSubtitleTextStyle}"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
             </StackPanel>
 
             <Border x:Name="AppInfoCard"
                     Grid.Row="1"
-                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                    CornerRadius="8"
+                    Style="{StaticResource LmtCardBorderStyle}"
                     Padding="24">
-                <StackPanel Spacing="8">
-                    <TextBlock x:Name="AppNameText"
-                               Text="Local Media Transfer"
-                               FontSize="24"
-                               FontWeight="Bold"
-                               TextWrapping="WrapWholeWords" />
-                    <Image Source="/Assets/Icons/AppIcon_master_1024.png"
-                           Width="96"
-                           Height="96"
-                           Margin="0,4"
-                           HorizontalAlignment="Left"
-                           Stretch="Uniform"
-                           AutomationProperties.Name="Local Media Transfer logo" />
-                    <TextBlock x:Name="VersionText"
-                               Text="Version 2.0.0"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <TextBlock TextWrapping="WrapWholeWords"
-                               Text="Transfer photos, videos, and other files directly between devices on your local network. Send from the mobile app or a web browser to this Windows computer without a cloud account." />
+                <StackPanel Spacing="10" HorizontalAlignment="Center" MaxWidth="560">
+                    <Image Source="/Assets/Icons/AppIcon_master_1024.png" Width="92" Height="92"
+                           Stretch="Uniform" AutomationProperties.Name="Local Media Transfer logo"/>
+                    <TextBlock x:Name="AppNameText" Text="Local Media Transfer" TextAlignment="Center"
+                               FontSize="24" FontWeight="Bold" TextWrapping="WrapWholeWords"/>
+                    <Border Style="{StaticResource LmtBadge}" HorizontalAlignment="Center">
+                        <TextBlock x:Name="VersionText" Text="Version 2.0.0"
+                                   Foreground="{ThemeResource LmtAccent}" FontWeight="Bold" FontSize="18"/>
+                    </Border>
+                    <TextBlock Text="Windows desktop and server" TextAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <TextBlock TextAlignment="Center" Style="{StaticResource LmtSectionSubtitleTextStyle}"
+                               Text="Send photos, videos and files directly between devices on your local network without a cloud account."/>
+                    <Button Style="{StaticResource LmtPrimary}" Content="Check for updates" Click="CheckForUpdates_Click" HorizontalAlignment="Center"/>
                 </StackPanel>
             </Border>
 
@@ -70,8 +64,7 @@
                 <Border x:Name="CapabilitiesCard"
                         Grid.Row="0"
                         Grid.Column="0"
-                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                        CornerRadius="8"
+                        Style="{StaticResource LmtCardBorderStyle}"
                         Padding="24">
                     <StackPanel Spacing="10">
                         <TextBlock Text="What it provides" FontWeight="SemiBold" Margin="0,0,0,4" />
@@ -141,26 +134,53 @@
                 <Border x:Name="ProjectResourcesCard"
                         Grid.Row="1"
                         Grid.Column="0"
-                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                        CornerRadius="8"
+                        Style="{StaticResource LmtCardBorderStyle}"
                         Padding="24">
                     <StackPanel Spacing="8">
-                        <TextBlock Text="Project and support" FontWeight="SemiBold" Margin="0,0,0,4" />
-                        <HyperlinkButton Content="Source code"
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <SymbolIcon Symbol="Help" Foreground="{ThemeResource LmtAccent}"/>
+                            <TextBlock Text="Help and support" FontSize="16" FontWeight="SemiBold"/>
+                        </StackPanel>
+                        <HyperlinkButton AutomationProperties.Name="Source code"
                                          HorizontalAlignment="Left"
-                                         NavigateUri="https://github.com/RonPiece/LocalMediaTransfer" />
-                        <HyperlinkButton Content="Documentation"
+                                         NavigateUri="https://github.com/RonPiece/LocalMediaTransfer">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <SymbolIcon Symbol="World"/>
+                                    <TextBlock Text="Source code" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </HyperlinkButton>
+                        <HyperlinkButton AutomationProperties.Name="Documentation"
                                          HorizontalAlignment="Left"
-                                         NavigateUri="https://github.com/RonPiece/LocalMediaTransfer#readme" />
-                        <HyperlinkButton Content="Report a bug or request a feature"
+                                         NavigateUri="https://github.com/RonPiece/LocalMediaTransfer#readme">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <SymbolIcon Symbol="Library"/>
+                                    <TextBlock Text="Documentation" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </HyperlinkButton>
+                        <HyperlinkButton AutomationProperties.Name="Report a bug or request a feature"
                                          HorizontalAlignment="Left"
-                                         NavigateUri="https://github.com/RonPiece/LocalMediaTransfer/issues" />
-                        <HyperlinkButton Content="Contributing guide"
+                                         NavigateUri="https://github.com/RonPiece/LocalMediaTransfer/issues">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <SymbolIcon Symbol="Comment"/>
+                                    <TextBlock Text="Report a bug or request a feature" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </HyperlinkButton>
+                        <HyperlinkButton AutomationProperties.Name="Contributing guide"
                                          HorizontalAlignment="Left"
-                                         NavigateUri="https://github.com/RonPiece/LocalMediaTransfer/blob/main/CONTRIBUTING.md" />
-                        <HyperlinkButton Content="Security policy"
+                                         NavigateUri="https://github.com/RonPiece/LocalMediaTransfer/blob/main/CONTRIBUTING.md">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <SymbolIcon Symbol="People"/>
+                                    <TextBlock Text="Contributing guide" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </HyperlinkButton>
+                        <HyperlinkButton AutomationProperties.Name="Security policy"
                                          HorizontalAlignment="Left"
-                                         NavigateUri="https://github.com/RonPiece/LocalMediaTransfer/security/policy" />
+                                         NavigateUri="https://github.com/RonPiece/LocalMediaTransfer/security/policy">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <SymbolIcon Symbol="ProtectedDocument"/>
+                                    <TextBlock Text="Security policy" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </HyperlinkButton>
                     </StackPanel>
                 </Border>
 
@@ -168,8 +188,7 @@
                            Grid.Row="2"
                            Grid.Column="0"
                            Grid.ColumnSpan="1"
-                           Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                           CornerRadius="8"
+                           Style="{StaticResource LmtCardBorderStyle}"
                            Padding="24">
                     <StackPanel Spacing="8">
                         <TextBlock Text="Open source, privacy, and legal" FontWeight="SemiBold" />
@@ -188,27 +207,47 @@
                             </Grid.ColumnDefinitions>
                             <HyperlinkButton Grid.Row="0"
                                              Grid.Column="0"
-                                             Content="License"
+                                             AutomationProperties.Name="License"
                                              HorizontalAlignment="Left"
-                                             NavigateUri="https://github.com/RonPiece/LocalMediaTransfer/blob/main/LICENSE" />
+                                             NavigateUri="https://github.com/RonPiece/LocalMediaTransfer/blob/main/LICENSE">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <SymbolIcon Symbol="Document"/>
+                                    <TextBlock Text="License" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </HyperlinkButton>
                             <HyperlinkButton x:Name="PrivacyLink"
                                              Grid.Row="1"
                                              Grid.Column="0"
-                                             Content="Privacy"
+                                             AutomationProperties.Name="Privacy"
                                              HorizontalAlignment="Left"
-                                             NavigateUri="https://github.com/RonPiece/LocalMediaTransfer/blob/main/PRIVACY.md" />
+                                             NavigateUri="https://github.com/RonPiece/LocalMediaTransfer/blob/main/PRIVACY.md">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <FontIcon Glyph="&#xE72E;" FontSize="18"/>
+                                    <TextBlock Text="Privacy" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </HyperlinkButton>
                             <HyperlinkButton x:Name="SecurityLink"
                                              Grid.Row="2"
                                              Grid.Column="0"
-                                             Content="Security"
+                                             AutomationProperties.Name="Security"
                                              HorizontalAlignment="Left"
-                                             NavigateUri="https://github.com/RonPiece/LocalMediaTransfer/blob/main/SECURITY.md" />
+                                             NavigateUri="https://github.com/RonPiece/LocalMediaTransfer/blob/main/SECURITY.md">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <SymbolIcon Symbol="ProtectedDocument"/>
+                                    <TextBlock Text="Security" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </HyperlinkButton>
                             <HyperlinkButton x:Name="NoticesLink"
                                              Grid.Row="3"
                                              Grid.Column="0"
-                                             Content="Third-party notices"
+                                             AutomationProperties.Name="Third-party notices"
                                              HorizontalAlignment="Left"
-                                             NavigateUri="https://github.com/RonPiece/LocalMediaTransfer/blob/main/THIRD_PARTY_NOTICES.md" />
+                                             NavigateUri="https://github.com/RonPiece/LocalMediaTransfer/blob/main/THIRD_PARTY_NOTICES.md">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <SymbolIcon Symbol="Library"/>
+                                    <TextBlock Text="Third-party notices" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </HyperlinkButton>
                         </Grid>
                         <TextBlock x:Name="CopyrightText"
                                    Text="Copyright &#x00A9; 2026 Ron Blanki and contributors."

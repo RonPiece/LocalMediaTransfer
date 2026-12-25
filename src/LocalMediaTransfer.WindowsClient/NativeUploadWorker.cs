@@ -3,6 +3,24 @@ using System.Text.Json;
 
 namespace LocalMediaTransfer.WindowsClient;
 
+// One instance per worker file, including interrupted uploads.
+internal sealed class UploadMeasurements(Action<long> acknowledge)
+{
+    private readonly long _start = System.Diagnostics.Stopwatch.GetTimestamp();
+    private long _bytes;
+    private int _chunks;
+    internal int Retries { get; set; }
+    internal int? LastHttpStatus { get; set; }
+    internal void Acknowledge(int bytes)
+    {
+        _bytes += bytes;
+        _chunks++;
+        acknowledge(bytes);
+    }
+    internal FileTransferStats Snapshot() => new(_bytes, _chunks, Retries,
+        (long)System.Diagnostics.Stopwatch.GetElapsedTime(_start).TotalMilliseconds, LastHttpStatus);
+}
+
 internal static class NativeUploadWorker
 {
     private static readonly HashSet<HttpStatusCode> RetryableStatuses =
@@ -17,7 +35,7 @@ internal static class NativeUploadWorker
 
     internal static async Task<TransferFileResult> UploadFileAsync(HttpClient client,
         TransferApproval approval, TransferSource file, int chunkSize, bool skip,
-        Action<long> acknowledge, CancellationToken cancellationToken)
+        UploadMeasurements measurements, CancellationToken cancellationToken)
     {
         var before = new FileInfo(file.Path);
         if (!before.Exists || before.Length != file.SizeBytes)
@@ -37,8 +55,8 @@ internal static class NativeUploadWorker
             await stream.ReadExactlyAsync(buffer.AsMemory(0, needed), cancellationToken);
             using JsonDocument response = await SendChunkWithRetryAsync(client, approval,
                 file, buffer.AsMemory(0, needed), index, totalChunks, skip,
-                cancellationToken);
-            acknowledge(needed);
+                measurements, cancellationToken);
+            measurements.Acknowledge(needed);
             if (response.RootElement.TryGetProperty("filename", out JsonElement name))
                 savedName = name.GetString();
             skipped = response.RootElement.TryGetProperty("skipped",
@@ -53,7 +71,7 @@ internal static class NativeUploadWorker
 
     private static async Task<JsonDocument> SendChunkWithRetryAsync(HttpClient client,
         TransferApproval approval, TransferSource file, ReadOnlyMemory<byte> bytes,
-        int index, int totalChunks, bool skip, CancellationToken cancellationToken)
+        int index, int totalChunks, bool skip, UploadMeasurements measurements, CancellationToken cancellationToken)
     {
         for (int attempt = 0; ; attempt++)
         {
@@ -67,8 +85,11 @@ internal static class NativeUploadWorker
                 request.Headers.Add("X-Chunk-Index", index.ToString());
                 request.Headers.Add("X-Total-Chunks", totalChunks.ToString());
                 request.Headers.Add("X-File-Size", file.SizeBytes.ToString());
+                cancellationToken.ThrowIfCancellationRequested();
+                if (attempt > 0) measurements.Retries++;
                 HttpResponseMessage response = await client.SendAsync(request,
                     HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                measurements.LastHttpStatus = (int)response.StatusCode;
                 if (response.IsSuccessStatusCode)
                 {
                     using (response) return await PairingClient.ReadJsonAsync(response,

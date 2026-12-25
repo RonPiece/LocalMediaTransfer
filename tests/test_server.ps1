@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     Comprehensive test suite for LocalMediaTransfer C++ Server.
@@ -57,6 +57,7 @@ $testRoot = [System.IO.Path]::GetFullPath(
     (Join-Path ([System.IO.Path]::GetTempPath()) "LocalMediaTransfer.Tests")
 ).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
 $uploadRootDir = [System.IO.Path]::GetFullPath($UploadDir)
+$uploadStagingDirectory = Join-Path $uploadRootDir 'Local Media Transfer Data\staging'
 $uploadPathWithSeparator = $uploadRootDir.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
 
 if (-not $uploadPathWithSeparator.StartsWith($testRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -541,7 +542,7 @@ Test-Feature "Security" "POST /upload_single without token returns 401" `
 
 Test-Feature "Security" "POST /upload_chunk without token returns 401" `
     "Native iOS upload authentication loss is rejected before a partial file is created" {
-    $temporaryBefore = @(Get-ChildItem -LiteralPath $uploadRootDir -Filter '*.tmp' -File |
+    $temporaryBefore = @(Get-ChildItem -LiteralPath $uploadStagingDirectory -Filter '.lmt-upload-*.tmp' -File |
         Select-Object -ExpandProperty FullName)
     $fileId = "ios-unauthorized-probe-1"
     $headers = @{
@@ -561,7 +562,7 @@ Test-Feature "Security" "POST /upload_chunk without token returns 401" `
         $code = Get-ResponseStatusCode $_
         if ($code -ne 401) { throw "Expected 401, got $code" }
     }
-    $temporaryCreated = @(Get-ChildItem -LiteralPath $uploadRootDir -Filter '*.tmp' -File |
+    $temporaryCreated = @(Get-ChildItem -LiteralPath $uploadStagingDirectory -Filter '.lmt-upload-*.tmp' -File |
         Where-Object { $_.FullName -notin $temporaryBefore })
     if ($temporaryCreated.Count -ne 0) {
         throw "Unauthenticated native upload created a partial file"
@@ -1285,7 +1286,7 @@ Test-Feature "Chunks" "Duplicate chunk retry is idempotent" `
 
 Test-Feature "Chunks" "Cancelling an iOS upload session removes partial files" `
     "Authenticated cancellation closes mappings and removes matching temporary files" {
-    $temporaryBefore = @(Get-ChildItem -LiteralPath $uploadRootDir -Filter '*.tmp' -File |
+    $temporaryBefore = @(Get-ChildItem -LiteralPath $uploadStagingDirectory -Filter '.lmt-upload-*.tmp' -File |
         Select-Object -ExpandProperty FullName)
     $sessionId = "ios-" + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
     $fileId = "$sessionId-1"
@@ -1297,7 +1298,7 @@ Test-Feature "Chunks" "Cancelling an iOS upload session removes partial files" `
         -FileSize "4" `
         -Body ([byte[]](1, 2)) | Out-Null
 
-    $temporaryCreated = @(Get-ChildItem -LiteralPath $uploadRootDir -Filter '*.tmp' -File |
+    $temporaryCreated = @(Get-ChildItem -LiteralPath $uploadStagingDirectory -Filter '.lmt-upload-*.tmp' -File |
         Where-Object { $_.FullName -notin $temporaryBefore })
     if ($temporaryCreated.Count -ne 1) {
         throw "Expected exactly one new partial upload temporary file before cancellation."

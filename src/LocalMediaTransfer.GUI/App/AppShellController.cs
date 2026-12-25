@@ -104,7 +104,9 @@ namespace LocalMediaTransfer.GUI.AppServices
             PipeClient.LogReceived += OnPipeLogReceived;
             PipeClient.PairingRequested += OnPairingRequested;
             PipeClient.NativePairingRequested += OnNativePairingRequested;
+            PipeClient.NativePairingCompleted += OnNativePairingCompleted;
             PipeClient.NativeTransferRequested += OnNativeTransferRequested;
+            PipeClient.NativeTransferResultReceived += OnNativeTransferResult;
         }
 
         public void AddNetworkLog(string message, DateTimeOffset? timestamp = null)
@@ -171,7 +173,9 @@ namespace LocalMediaTransfer.GUI.AppServices
                 PipeClient.LogReceived -= OnPipeLogReceived;
                 PipeClient.PairingRequested -= OnPairingRequested;
                 PipeClient.NativePairingRequested -= OnNativePairingRequested;
+                PipeClient.NativePairingCompleted -= OnNativePairingCompleted;
                 PipeClient.NativeTransferRequested -= OnNativeTransferRequested;
+                PipeClient.NativeTransferResultReceived -= OnNativeTransferResult;
                 _isSubscribed = false;
             }
 
@@ -182,7 +186,7 @@ namespace LocalMediaTransfer.GUI.AppServices
 
         private void OnPairingRequested(PairingRequestData request)
         {
-            QueueApproval("mobile:" + request.DeviceId, async xamlRoot =>
+            QueueApproval("mobile:" + request.RequestId, async xamlRoot =>
             {
                 bool approved = await DialogService.ConfirmAsync(
                     xamlRoot,
@@ -192,12 +196,12 @@ namespace LocalMediaTransfer.GUI.AppServices
                     "Deny",
                     ContentDialogButton.Primary);
                 PipeCommandAcknowledgement result = approved
-                    ? await PipeClient.ApproveDeviceAcknowledgedAsync(request.DeviceId)
-                    : await PipeClient.DenyDeviceAcknowledgedAsync(request.DeviceId);
+                    ? await PipeClient.ApproveDeviceAcknowledgedAsync(request.RequestId)
+                    : await PipeClient.DenyDeviceAcknowledgedAsync(request.RequestId);
                 AddNetworkLog(result.Success
                     ? $"Phone {(approved ? "approved" : "denied")}: {request.DeviceName} ({request.IpAddress})"
                     : "Device decision was not applied: " + result.Error);
-            }, () => PipeClient.DenyDeviceAcknowledgedAsync(request.DeviceId));
+            }, () => PipeClient.DenyDeviceAcknowledgedAsync(request.RequestId));
         }
 
         private void OnNativePairingRequested(NativePairingRequestData request)
@@ -220,28 +224,30 @@ namespace LocalMediaTransfer.GUI.AppServices
             }, () => PipeClient.DenyNativePairingAcknowledgedAsync(request.RequestId));
         }
 
+        private void OnNativePairingCompleted(string deviceName)
+        {
+            _dispatcherQueue.TryEnqueue(async () =>
+            {
+                if (IsClosing || _xamlRootProvider() is not { } root) return;
+                AddNetworkLog($"Windows pairing completed: {deviceName}");
+                try { await DialogService.ShowPairingSuccessAsync(root, deviceName); }
+                catch (Exception exception) { App.LogDiagnostic("Windows pairing confirmation", exception.Message); }
+            });
+        }
+
         private void OnNativeTransferRequested(NativeTransferRequestData request)
         {
             QueueApproval("windows-transfer:" + request.RequestId, async xamlRoot =>
             {
-                var details = new Expander
-                {
-                    Header = "File details",
-                    Content = new TextBlock
-                    {
-                        Text = request.SampleNames.Count == 0
-                            ? "No filenames supplied."
-                            : string.Join("\n", request.SampleNames),
-                        TextWrapping = TextWrapping.Wrap
-                    }
-                };
                 var content = new StackPanel { Spacing = 10 };
                 content.Children.Add(new TextBlock
                 {
-                    Text = $"{request.DeviceName}\n{request.IpAddress}\n\n{request.FileCount:N0} files · {FormatBytes(request.TotalBytes)}\n\nApprove only if you expect this transfer.",
+                    Text = $"{request.DeviceName}\n{request.IpAddress}\n\n{request.FileCount:N0} files · {TransferReport.FormatSize(request.TotalBytes)}\n\nApprove only if you expect this transfer.",
                     TextWrapping = TextWrapping.Wrap
                 });
-                content.Children.Add(details);
+                if (request.FileNames.Count > 0)
+                    content.Children.Add(TransferResultDialog.FileDetails(request.FileNames.Select(name => new TransferRow(name, "Awaiting approval")).ToArray(),
+                        $"File details ({request.FileNames.Count:N0} of {request.FileCount:N0})"));
                 var dialog = new ContentDialog
                 {
                     Title = "Allow incoming Windows transfer?",
@@ -251,14 +257,58 @@ namespace LocalMediaTransfer.GUI.AppServices
                     DefaultButton = ContentDialogButton.Primary,
                     XamlRoot = xamlRoot
                 };
-                bool approved = await dialog.ShowAsync() == ContentDialogResult.Primary;
+                bool approved = await DialogService.ShowAsync(dialog) == ContentDialogResult.Primary;
                 PipeCommandAcknowledgement result = approved
                     ? await PipeClient.ApproveNativeTransferAcknowledgedAsync(request.RequestId)
                     : await PipeClient.DenyNativeTransferAcknowledgedAsync(request.RequestId);
+                if (!approved && result.Success)
+                    await TransferReports.SaveAsync(true, "Transfer declined", new(0, 0, 0, request.FileCount), 0, null,
+                        context: new(TransferReport.Correlate(request.RequestId), "Running", null, [],
+                            SelectedFiles: request.FileCount, SelectedBytes: request.TotalBytes));
                 AddNetworkLog(result.Success
                     ? $"Incoming Windows transfer {(approved ? "approved" : "denied")}: {request.FileCount} files from {request.DeviceName}"
                     : "Transfer decision was not applied: " + result.Error);
             }, () => PipeClient.DenyNativeTransferAcknowledgedAsync(request.RequestId));
+        }
+
+        private void OnNativeTransferResult(NativeTransferResultData result)
+        {
+            string uploadFolder = ServerManager.UploadDir;
+            _dispatcherQueue.TryEnqueue(async () =>
+            {
+                var root = _xamlRootProvider();
+                var saved = result.Files.Where(file => file.State == "received").ToArray();
+                int received = result.Totals?.Received ?? saved.Length;
+                int skipped = result.Totals?.Skipped ?? result.Files.Count(file => file.State == "skipped");
+                int remaining = result.Totals?.NotReceived ?? (result.Files.Count - received - skipped);
+                string title = result.Outcome switch
+                {
+                    "transfer_cancelled" => "Incoming transfer canceled",
+                    "transfer_failed" => "Incoming transfer interrupted",
+                    _ when remaining > 0 => "Transfer received with issues",
+                    _ => "Transfer received"
+                };
+                string totals = $"From {result.DeviceName}\n" +
+                    $"{TransferReport.FormatSize(result.Totals?.SavedBytes ?? saved.Sum(file => file.SizeBytes))} saved";
+                try
+                {
+                    await TransferResultDialog.ShowAsync(root, title, totals,
+                        result.Files.Select(file => TransferRow.Received(file.Name, file.State switch
+                        {
+                            "received" => $"Received ({TransferReport.FormatSize(file.SizeBytes)})",
+                            "skipped" => "Skipped (already on this PC)",
+                            _ => "Not received"
+                        }, file.State == "received" ? uploadFolder : null)),
+                        received == 0 ? null : uploadFolder, new(received, skipped, remaining), incoming: true,
+                        completedBytes: result.Totals?.SavedBytes ?? saved.Sum(file => file.SizeBytes), timing: result.Timing,
+                        context: new(TransferReport.Correlate(result.RequestId), "Running", null,
+                            result.Files.Select((f, i) => new TransferReport.Item(i + 1, f.SizeBytes, f.State)).ToArray(),
+                            SelectedFiles: received + skipped + remaining,
+                            SelectedBytes: result.Files.Count == received + skipped + remaining ? result.Files.Sum(f => f.SizeBytes) : null,
+                            LastPhase: result.Outcome, ProcessedFiles: received + skipped));
+                }
+                catch (Exception exception) { App.LogDiagnostic("Incoming transfer result", exception.Message); }
+            });
         }
 
         private void QueueApproval(string key, Func<XamlRoot, Task> handler,
@@ -333,11 +383,6 @@ namespace LocalMediaTransfer.GUI.AppServices
                 AddNetworkLog("Approval queue is full; rejection failed: " + exception.Message);
             }
         }
-
-        private static string FormatBytes(long bytes) => bytes >= 1_000_000_000
-            ? $"{bytes / 1_000_000_000d:N1} GB"
-            : bytes >= 1_000_000 ? $"{bytes / 1_000_000d:N1} MB"
-            : $"{bytes / 1_000d:N1} KB";
 
         private sealed record ApprovalPrompt(string Key, Func<XamlRoot, Task> Handler);
 

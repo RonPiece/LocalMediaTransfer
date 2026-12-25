@@ -98,6 +98,8 @@ Load `$lmt-reliability-tests` for the suite order and invariants.
 
 ## GUI and Frontend Verification
 
+For Windows tab behavior, cross-page state and UX reviews load $lmt-windows-tabs. See .agents/skills/lmt-windows-tabs/SKILL.md.
+
 - For WinUI layout changes, build x64 and smoke-launch the application.
 - `Process.MainWindowHandle` is unreliable for WinUI 3. Use window enumeration
   by process ID when an automated smoke check must send `WM_CLOSE`.

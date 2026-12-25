@@ -1,8 +1,9 @@
 using System;
 using LocalMediaTransfer.GUI.Models;
+using LocalMediaTransfer.GUI.AppServices;
 using Microsoft.UI.Xaml.Media;
 
-namespace LocalMediaTransfer.GUI.Features.Security
+namespace LocalMediaTransfer.GUI.Features.Network
 {
     public static class ConnectionHistoryMapper
     {
@@ -14,6 +15,14 @@ namespace LocalMediaTransfer.GUI.Features.Security
             {
                 entry = default!;
                 return false;
+            }
+
+            foreach (var (prefix, title, accepted) in PairingEvents)
+            {
+                if (!message.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                entry = Create(logEntry.Time, title, message[prefix.Length..].Trim(),
+                    accepted ? "\uE73E" : "\uE711", accepted ? "SystemFillColorSuccessBrush" : "SystemFillColorCautionBrush");
+                return true;
             }
 
             if (message.Contains("Device connected:", StringComparison.OrdinalIgnoreCase))
@@ -42,28 +51,28 @@ namespace LocalMediaTransfer.GUI.Features.Security
             if (message.Contains("Server restarted", StringComparison.OrdinalIgnoreCase))
             {
                 entry = Create(logEntry.Time, "Server restarted",
-                    "Ready for uploads", "\uE777", "SystemFillColorCautionBrush");
+                    "Restart initiated", "\uE777", "SystemFillColorCautionBrush");
                 return true;
             }
 
-            if (message.Contains("Connected to background Server", StringComparison.OrdinalIgnoreCase))
+            if (NetworkLogService.IsReceiverConnected(message))
             {
-                entry = Create(logEntry.Time, "GUI connected to server",
-                    "Local pipe", "\uE774", "SystemFillColorSuccessBrush");
+                entry = Create(logEntry.Time, "Receiver connected",
+                    "Authenticated local connection", "\uE774", "SystemFillColorSuccessBrush");
                 return true;
             }
 
             if (message.Contains("Server stopped", StringComparison.OrdinalIgnoreCase))
             {
                 entry = Create(logEntry.Time, "Server stopped",
-                    "Uploads paused", "\uE711", "SystemFillColorCriticalBrush");
+                    "Incoming transfers off", "\uE711", "SystemFillColorCriticalBrush");
                 return true;
             }
 
             if (message.Contains("Lost connection to server", StringComparison.OrdinalIgnoreCase))
             {
                 entry = Create(logEntry.Time, "Server connection lost",
-                    "Reconnecting", "\uE711", "SystemFillColorCriticalBrush");
+                    "Local receiver disconnected", "\uE711", "SystemFillColorCriticalBrush");
                 return true;
             }
 
@@ -78,10 +87,21 @@ namespace LocalMediaTransfer.GUI.Features.Security
             return false;
         }
 
+        private static readonly (string Prefix, string Title, bool Accepted)[] PairingEvents =
+        [
+            ("Phone approved:", "Phone approved", true),
+            ("Phone denied:", "Phone declined", false),
+            ("Windows pairing denied:", "PC pairing declined", false),
+            ("Windows pairing completed:", "PC paired", true),
+            ("Saved PC reconnected:", "PC reconnected", true),
+            ("Windows receiver verified:", "Destination verified", true),
+            ("Receiver restart requested.", "Restart requested", true)
+        ];
+
         private static ConnectionEntry Create(
             string time,
             string deviceInfo,
-            string ipAddress,
+            string detail,
             string icon,
             string brushResourceKey)
         {
@@ -89,7 +109,7 @@ namespace LocalMediaTransfer.GUI.Features.Security
             {
                 Time = time,
                 DeviceInfo = deviceInfo,
-                IpAddress = ipAddress,
+                Detail = detail,
                 Icon = icon,
                 IconColor = (Brush)Microsoft.UI.Xaml.Application.Current.Resources[brushResourceKey]
             };

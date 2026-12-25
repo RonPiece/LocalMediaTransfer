@@ -60,6 +60,7 @@ internal static class Program
         ("dashboard pairing payload includes trust fields", DashboardPairingPayloadIncludesTrustFields),
         ("browser transfer timer uses a bounded five-minute lifetime", BrowserTransferTimerUsesFiveMinutes),
         ("responsive layout preserves desktop density and narrow fallbacks", ResponsiveLayoutPreservesDesktopDensity),
+        ("Activity associates each transfer with the correct report", ActivityReports),
         ("send state machine gates file selection and sending", SendStateMachineGatesActions),
         ("TLS metadata missing certificate is empty", TlsMetadataMissingCertificateIsEmpty),
         ("settings toggle decisions require confirmation only when enabling risky features", SettingsToggleDecisionsRequireConfirmation)
@@ -118,7 +119,10 @@ internal static class Program
         using var manager = CreateManager(new FakeFactory(owned));
         manager.Start();
         await WaitForState(manager, ServerManagerState.Running);
+        Assert(manager.Uptime is { } elapsed && elapsed >= TimeSpan.Zero && elapsed < TimeSpan.FromMinutes(1),
+            "Uptime must refer to the owned receiver process.");
         await manager.StopAsync();
+        Assert(manager.Uptime == null, "A stopped receiver cannot retain uptime.");
         Assert(owned.Killed, "Owned process was not killed.");
         Assert(manager.State == ServerManagerState.Stopped, "Manager did not stop.");
     }
@@ -816,6 +820,17 @@ internal static class Program
         logs.Add("Lost connection to server");
         logs.Add("Lost connection to server");
         Assert(logs.Entries.Count == 1, "Repeated disconnect message was not deduplicated.");
+        const string connected = "Connected to authenticated background server";
+        Assert(NetworkLogService.IsReceiverConnected(connected), "Authenticated connection missing from history.");
+        logs.Add(connected);
+        logs.Add(connected);
+        logs.Add("Server stopped.");
+        logs.Add(connected);
+        Assert(logs.Entries.Count == 4 && logs.Entries[0].Message == connected,
+            "Rapid stop and reconnect must remain visible, but repeated messages must collapse.");
+        for (var i = 0; i < 320; i++) logs.Add($"Test event {i}");
+        Assert(logs.Entries.Count == 300 && logs.Entries[0].Message == "Test event 319",
+            "Keep the bounded log in newest-first order.");
         return Task.CompletedTask;
     }
 
@@ -1042,6 +1057,7 @@ internal static class Program
             type = "pairing_request",
             data = new
             {
+                requestId = "request-1",
                 deviceId = "device-1",
                 deviceName = "trusted\u202Eevil",
                 ip = "192.0.2.1"
@@ -1094,15 +1110,56 @@ internal static class Program
                 deviceId = "windows-device",
                 deviceName = "Sender PC",
                 ip = "192.168.1.20",
-                fileCount = 3,
+                fileCount = 102,
                 totalBytes = 1234,
-                sampleNames = new[] { "one.jpg", "two.mp4", "three.zip" }
+                fileNames = Enumerable.Range(1, 102).Select(index => $"file-{index}.bin").ToArray()
             }
         }));
         Assert(transfer.Success, "Bounded native transfer summary was rejected.");
         var transferData = (NativeTransferRequestData)transfer.Message!.Payload!;
-        Assert(transferData.SampleNames.Count == 3 && transferData.FileCount == 3,
-            "Native transfer summary was not parsed.");
+        Assert(transferData.FileNames.Count == 102 && transferData.FileCount == 102 &&
+            transferData.FileNames[^1] == "file-102.bin", "The full 102-file manifest was not parsed.");
+
+        PipeParseResult result = PipeMessageParser.Parse(JsonSerializer.Serialize(new
+        {
+            type = "native_transfer_result",
+            data = new
+            {
+                requestId = new string('e', 32),
+                deviceName = "Sender PC",
+                outcome = "transfer_cancelled",
+                files = new object[][]
+                {
+                    ["saved.bin", "received", 13L],
+                    ["duplicate.bin", "skipped", 17L],
+                    ["pending.bin", "not_received", 19L]
+                }
+            }
+        }));
+        Assert(result.Success, "Native cancellation results were rejected.");
+        var received = (NativeTransferResultData)result.Message!.Payload!;
+        Assert(received.Outcome == "transfer_cancelled" && received.Files[0].SizeBytes == 13 &&
+            received.Files.Select(file => file.State).SequenceEqual(new[] { "received", "skipped", "not_received" }),
+            "A cancellation result lost the individual receiver outcomes.");
+
+        var pages = new NativeFilePages();
+        for (int offset = 0; offset < 1001; offset += 256)
+        {
+            var parsed = PipeMessageParser.Parse(JsonSerializer.Serialize(new
+            {
+                type = "native_file_page",
+                data = new { requestId = "test", offset, files = Enumerable.Range(offset, Math.Min(256,1001-offset))
+                    .Select(i => new object[] { $"{i}.jpg", "pending", 7 }) }
+            }));
+            Assert(parsed.Success, "File page rejected");
+            pages.Add((NativeFilePage)parsed.Message!.Payload!);
+        }
+        Assert(pages.Take("test", 1001, true)?[1000].Name == "1000.jpg", "Lost last approval file");
+        pages.Add(new("test", 0, [new("a.zip","received",3)]));
+        pages.Add(new("test", 2, [new("b.zip","received",3)]));
+        Assert(pages.Take("test", 2, false) == null, "Accepted missing file page");
+        pages.Add(new("test", 0, [new("a.zip","received",3)]));
+        Assert(pages.Take("other", 1, false) == null, "Mixed file requests");
 
         PipeParseResult oversized = PipeMessageParser.Parse(JsonSerializer.Serialize(new
         {
@@ -1162,8 +1219,111 @@ internal static class Program
         return Task.CompletedTask;
     }
 
+    private static Task ActivityReports()
+    {
+        string parent = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "LocalMediaTransfer.Tests"));
+        string folder = Path.GetFullPath(Path.Combine(parent, Guid.NewGuid().ToString("N")));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var parsed = PipeMessageParser.Parse(JsonSerializer.Serialize(new
+            {
+                type = "transfer_history",
+                data = new[] { new {
+                    sessionId = "mobile-test", completedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    selectedFiles = 2, uploadedFiles = 1, skippedFiles = 1, failedFiles = 0,
+                    selectedBytes = 300, uploadedBytes = 200, skippedBytes = 100,
+                    totalDurationMs = 2000, averageSpeedMBps = 1.5, peakSpeedMBps = 2.5,
+                    retries = 1, checkDurationMs = 500, uploadDurationMs = 1500, avoidedBytes = 100,
+                    finalizationDuplicateBytes = 0, selectedAssets = 2, expandedFiles = 2,
+                    completionStatus = "mixed", clientIp = "private-test"
+                } }
+            }));
+            Assert(parsed.Success, "Extended mobile history must parse.");
+            var mobile = HistoryReports.MobileJson(((IReadOnlyList<TransferHistoryData>)parsed.Message!.Payload!)[0]);
+            using var history = JsonDocument.Parse(mobile);
+            var metrics = history.RootElement.GetProperty("diagnostics");
+            Assert(metrics.GetProperty("avoidedBytes").GetInt64() == 100 &&
+                metrics.GetProperty("uploadDurationMs").GetInt64() == 1500 &&
+                history.RootElement.GetProperty("summary").GetProperty("retryCount").GetInt32() == 1 &&
+                !mobile.Contains("private-test") && !mobile.Contains("mobile-test"),
+                "Preserve optional mobile measurements without exposing identifiers.");
+            var first = new TransferHistoryData { SessionId = "private-one", CompletedAt = 1000, UploadedFiles = 1, UploadedBytes = 64 };
+            var second = new TransferHistoryData { SessionId = "private-two", CompletedAt = 1000, UploadedFiles = 2, UploadedBytes = 128 };
+            var rows = DashboardPresentation.ToTransferItems([first, second]);
+            string one = HistoryReports.ExportMobile(rows[0].MobileSession!, folder);
+            string two = HistoryReports.ExportMobile(rows[1].MobileSession!, folder);
+            Assert(one != two && File.ReadAllText(one).Contains("64") && !File.ReadAllText(two).Contains("private-two"),
+                "Mobile exports must be session specific and omit raw identifiers.");
+            using var doc = JsonDocument.Parse(File.ReadAllText(two));
+            Assert(doc.RootElement.GetProperty("summary").GetProperty("completedBytes").GetInt64() == 128,
+                "Mobile export mixed sessions.");
+            Assert(Directory.GetFiles(folder, "*.json").Length == 0, "Mobile exports leaked into Windows history.");
+            string windows = Path.Combine(folder, "row.json");
+            File.WriteAllText(windows, TransferReport.Serialize(DateTimeOffset.UtcNow, "sent", "Transfer complete",
+                new(2, 0, 0), 300, new(1020, 1, 2), null, 300));
+            var row = HistoryReports.ReadWindows(windows);
+            Assert(row.HasReport && row.ReportPath == windows && row.AverageSpeed.Contains("MB/s") &&
+                row.Title.StartsWith("Sent") && row.UploadedSize == "300 B", "Windows row mapping failed.");
+            var snapshot = HistoryReports.VisibleWindows(folder);
+            string later = Path.Combine(folder, "later.json");
+            File.Copy(windows, later);
+            HistoryReports.HideWindows(folder, snapshot);
+            Assert(File.Exists(windows) && HistoryReports.VisibleWindows(folder).SequenceEqual([later]),
+                "Clearing must preserve original reports and concurrent transfers.");
+            HistoryReports.HideWindows(folder, [later]);
+            Assert(HistoryReports.VisibleWindows(folder).Length == 0 && File.Exists(one),
+                "Repeated Windows clears must retain mobile exports.");
+            File.WriteAllText(windows, "{");
+            Assert(!HistoryReports.ReadWindows(windows).HasReport, "Corrupt report was enabled.");
+            File.Delete(windows);
+            Assert(!HistoryReports.ReadWindows(windows).HasReport, "Deleted report was enabled.");
+        }
+        finally
+        {
+            Assert(Path.GetDirectoryName(folder) == parent, "Report cleanup escaped the isolated test root.");
+            Directory.Delete(folder, recursive: true);
+        }
+        return Task.CompletedTask;
+    }
+
     private static Task SendStateMachineGatesActions()
     {
+        Assert(SendStateMachine.DisplayName("192.168.1.2", "Laptop", "192.168.1.2") == "Laptop" &&
+            SendStateMachine.DisplayName(null, null, "192.168.1.2") == "192.168.1.2" &&
+            SendStateMachine.DisplayName("Office", null, null) == "Office", "Prefer a real device name.");
+        var context = new TransferReport.Context(TransferReport.Correlate("test-request"), "Stopped", true,
+            [new(1, 19, "Skipped", DuplicateStage: "preflight"),
+             new(2, 100, "Completed", "untrusted message", AcknowledgedBytes: 100,
+                 Chunks: 2, Retries: 1, ElapsedMs: 25, LastHttpStatus: 200)], PlannedBytes: 100);
+        var details = TransferReport.Serialize(DateTimeOffset.UtcNow, "sent", "Transfer complete",
+            new(1,1,0), 100, new(2000,1,2), null, 100, context);
+        using var diag = JsonDocument.Parse(details);
+        var data = diag.RootElement.GetProperty("diagnostics");
+        Assert(data.GetProperty("acknowledgedChunks").GetInt32() == 2 &&
+            data.GetProperty("payloadPercent").GetDouble() == 100 &&
+            data.GetProperty("fileStatistics").GetProperty("skippedBeforeUploadBytes").GetInt64() == 19 &&
+            diag.RootElement.GetProperty("summary").GetProperty("retryCount").GetInt32() == 1 &&
+            data.GetProperty("schemaVersion").GetInt32() == 3 && data.GetProperty("skippedBytes").GetInt64() == 19 &&
+            data.GetProperty("completedBytesMatchAcknowledged").GetBoolean() && !details.Contains("test-request") && !details.Contains("untrusted message"),
+            "Diagnostics must preserve count and byte meaning while omitting raw request identifiers.");
+        var json = TransferReport.Serialize(DateTimeOffset.UtcNow, "sent", "Transfer complete",
+            new(2, 1, 0), 2500000000000, new(3400, 25, 31), null, 2500000000000);
+        using var report = System.Text.Json.JsonDocument.Parse(json);
+        var summary = report.RootElement.GetProperty("summary");
+        Assert(summary.GetProperty("size").GetString()!.EndsWith(" TB") &&
+            summary.GetProperty("files").GetProperty("skipped").GetInt32() == 1 &&
+            report.RootElement.GetProperty("diagnostics").GetProperty("timing").GetProperty("elapsedMs").GetInt32() == 3400,
+            "Reports must include readable size, outcome counts and raw timing.");
+        Assert(Math.Abs(SendStateMachine.BytePercent(7490,7590) - 98.682) < .01 &&
+            SendStateMachine.BytePercent(0,0) == 0 && SendStateMachine.BytePercent(101,100) == 100,
+            "Progress must reflect acknowledged bytes.");
+        Assert(TransferTiming.Parse("3200,2500000,4000000")?.AverageMBps == 2.5 &&
+            TransferTiming.Parse("-1,2,3") == null, "Invalid timing conversion.");
+        Assert(SendStateMachine.NewPaths(["a.txt"], ["A.txt", "b.txt", "B.txt", "c.txt"])
+            .SequenceEqual(new[] { "b.txt", "c.txt" }), "Appending must preserve order and skip duplicate Windows paths.");
+        Assert(!SendStateMachine.CanSelectFiles(SendState.WaitingForApproval) &&
+            !SendStateMachine.CanSelectFiles(SendState.Uploading), "An active transfer must lock the file list.");
         Assert(!SendStateMachine.CanSelectFiles(SendState.Searching),
             "File picker was enabled during discovery.");
         Assert(SendStateMachine.CanSelectFiles(SendState.Connected),

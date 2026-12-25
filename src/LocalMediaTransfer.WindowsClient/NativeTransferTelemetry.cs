@@ -3,13 +3,14 @@ using System.Net.Http.Json;
 namespace LocalMediaTransfer.WindowsClient;
 
 /// <summary>Best-effort, coalesced reporting for an approved outbound transfer.</summary>
-internal sealed class NativeTransferTelemetry(HttpClient client, string credential, string sessionId)
+internal sealed class NativeTransferTelemetry(HttpClient client, TransferApproval approval, string sessionId)
 {
     private readonly object _gate = new();
     private Task? _pump;
     private double? _pendingBytesPerSecond;
     private DateTimeOffset _lastSentAt = DateTimeOffset.MinValue;
     private bool _finished;
+    private int _reportedFailure;
 
     public Task StartAsync() => SendLogAsync("transfer_started");
 
@@ -90,9 +91,12 @@ internal sealed class NativeTransferTelemetry(HttpClient client, string credenti
             {
                 Content = JsonContent.Create(body)
             };
-            request.Headers.Add("X-Upload-Token", credential);
+            request.Headers.Add("X-Upload-Token", approval.Token);
+            request.Headers.Add("X-Transfer-Id", approval.TransferId);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            using HttpResponseMessage _ = await client.SendAsync(request, timeout.Token);
+            using var response = await client.SendAsync(request, timeout.Token);
+            if (!response.IsSuccessStatusCode && Interlocked.Exchange(ref _reportedFailure, 1) == 0)
+                System.Diagnostics.Trace.TraceWarning("Receiver rejected Windows telemetry (HTTP {0}).", (int)response.StatusCode);
         }
         catch (Exception)
         {

@@ -11,6 +11,7 @@ Push-Location $repoRoot
 try {
     & (Join-Path $PSScriptRoot 'sync-transfer-limits.ps1') -Check
     & (Join-Path $repoRoot 'tests/test_release_workflow.ps1')
+    & (Join-Path $repoRoot 'tests/test_build_scripts.ps1')
     & (Join-Path $repoRoot "scripts\set-version.ps1") -Check
 
     $trackedFiles = @(git ls-files)

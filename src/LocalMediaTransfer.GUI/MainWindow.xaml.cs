@@ -23,7 +23,34 @@ namespace LocalMediaTransfer.GUI
         private bool _isForceClosing;
         private bool _trayDisposed;
         private AppShellStatusKind _shellStatus = AppShellStatusKind.Stopped;
-        public bool IsNativeTransferActive { get; set; }
+        public bool IsNativeTransferActive { get; private set; }
+        internal string OutgoingText { get; private set; } = "";
+        internal double OutgoingPercent { get; private set; }
+        internal bool OutgoingIndeterminate { get; private set; }
+        internal event Action? OutgoingChanged;
+        internal bool Receiving => PipeClient.IsConnected && PipeClient.LatestMetrics?.Metrics.IsActive == true;
+        internal bool TransferBusy => IsNativeTransferActive || Receiving;
+        private bool _wasReceiving;
+
+        internal void ShowOutgoing(string label, double percent, bool checking)
+        {
+            bool starting = !IsNativeTransferActive;
+            IsNativeTransferActive = true;
+            OutgoingText = label;
+            OutgoingPercent = percent;
+            OutgoingIndeterminate = checking;
+            if (starting) ReceiverChanged?.Invoke();
+            OutgoingChanged?.Invoke();
+        }
+
+        internal void EndOutgoing()
+        {
+            if (!IsNativeTransferActive) return;
+            IsNativeTransferActive = false;
+            OutgoingText = "";
+            OutgoingChanged?.Invoke();
+            ReceiverChanged?.Invoke();
+        }
         public event Action? NativeTransferCancellationRequested;
         public event Action<int>? PendingApprovalsChanged;
         public int PendingApprovalCount { get; private set; }
@@ -64,6 +91,19 @@ namespace LocalMediaTransfer.GUI
             NavView.DisplayModeChanged += OnNavDisplayModeChanged;
             Closed += MainWindow_Closed;
 
+            PipeClient.NativeReconnected += name => DispatcherQueue.TryEnqueue(() =>
+            {
+                AddNetworkLog($"Saved PC reconnected: {name}");
+                NotifyVerified("Saved PC reconnected", $"{name} verified its pairing. No files have been approved.");
+            });
+            ReceiverChanged += PaintReceiverLight;
+            ReceiverChanged += () => LiveBadge.Visibility = TransferBusy ? Visibility.Visible : Visibility.Collapsed;
+            PipeClient.MetricsReceived += _ => DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_wasReceiving == Receiving) return;
+                _wasReceiving = Receiving;
+                ReceiverChanged?.Invoke();
+            });
             _controller.Start();
             UpdateStatusIndicatorPresentation();
 
@@ -91,12 +131,62 @@ namespace LocalMediaTransfer.GUI
 
         public Task RestartServerAsync(string logMessage, bool suppressDisconnectLog = false)
         {
+            if (TransferBusy)
+                return DialogService.ShowMessageAsync(Content.XamlRoot, "Transfer in progress",
+                    "Restart the local receiver after the transfer finishes to apply the change.");
             return _controller.RestartServerAsync(logMessage, suppressDisconnectLog);
+        }
+
+        private int _noticeVersion;
+        internal async void NotifyVerified(string title, string message)
+        {
+            int version = ++_noticeVersion;
+            ConnectionNotice.Title = title;
+            ConnectionNotice.Message = message;
+            ConnectionNotice.IsOpen = true;
+            await Task.Delay(5000);
+            if (version == _noticeVersion && !_isForceClosing) ConnectionNotice.IsOpen = false;
+        }
+
+        internal AppShellStatusKind ReceiverStatus => _shellStatus;
+        internal event Action? ReceiverChanged;
+        internal string? ReceiverOperation { get; private set; }
+        internal bool IsStoppingReceiver { get; private set; }
+
+        internal async Task ChangeReceiverAsync(bool restart)
+        {
+            if (ReceiverOperation != null || _shellStatus is AppShellStatusKind.Starting or
+                AppShellStatusKind.Connecting or AppShellStatusKind.Conflict) return;
+
+            bool start = _shellStatus == AppShellStatusKind.Stopped;
+            if ((!start || restart) && TransferBusy) return;
+            IsStoppingReceiver = !restart && !start;
+            ReceiverOperation = restart ? "Restarting receiver…" : start ? "Starting receiver…" : "Stopping receiver…";
+            ReceiverChanged?.Invoke();
+            try
+            {
+                if (restart) await RestartServerAsync("Receiver restart requested.", true);
+                else if (start) ServerManager.Start();
+                else { await ServerManager.StopAsync(); AddNetworkLog("Server stopped."); }
+                SetShellStatus(restart || start ? AppShellStatusKind.Starting : AppShellStatusKind.Stopped);
+            }
+            catch (Exception ex)
+            {
+                SetShellStatus(AppShellStatusKind.Error);
+                AddNetworkLog("Receiver control failed: " + ex.Message);
+            }
+            finally
+            {
+                IsStoppingReceiver = false;
+                ReceiverOperation = null;
+                ReceiverChanged?.Invoke();
+            }
         }
 
         private void SetShellStatus(AppShellStatusKind status)
         {
             _shellStatus = status;
+            ReceiverChanged?.Invoke();
             switch (status)
             {
                 case AppShellStatusKind.Starting:
@@ -109,21 +199,23 @@ namespace LocalMediaTransfer.GUI
                     break;
                 case AppShellStatusKind.Running:
                     StatusDot.Fill = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorSuccessBrush"];
-                    StatusText.Text = "Server Running";
+                    StatusText.Text = "Local receiver ready";
                     break;
                 case AppShellStatusKind.Conflict:
                     StatusDot.Fill = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCautionBrush"];
-                    StatusText.Text = "Server Conflict";
+                    StatusText.Text = "Receiver conflict";
                     break;
                 case AppShellStatusKind.Error:
                     StatusDot.Fill = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCriticalBrush"];
-                    StatusText.Text = "Server Error";
+                    StatusText.Text = "Receiver error";
                     break;
                 default:
                     StatusDot.Fill = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCriticalBrush"];
-                    StatusText.Text = "Server Stopped";
+                    StatusText.Text = "Local receiver off";
                     break;
             }
+            ToolTipService.SetToolTip(StatusIndicatorContainer, StatusText.Text);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(StatusDot, StatusText.Text);
         }
 
         private void RootGrid_ActualThemeChanged(FrameworkElement sender, object args)
@@ -200,6 +292,7 @@ namespace LocalMediaTransfer.GUI
         private async Task CleanupForExitAsync()
         {
             _appWindow.Closing -= AppWindow_Closing;
+            _lightAnimation?.Stop();
             await _controller.CleanupForExitAsync();
             DisposeTrayIconBestEffort();
         }

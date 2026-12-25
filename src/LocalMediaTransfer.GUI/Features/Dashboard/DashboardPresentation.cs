@@ -52,6 +52,7 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
 
                 items.Add(new TransferHistoryItem
                 {
+                    MobileSession = session,
                     Title = session.SelectedFiles == 1 ? "1 file" : $"{session.SelectedFiles} files",
                     Outcome = outcome,
                     ContentBreakdown = contentBreakdown,
