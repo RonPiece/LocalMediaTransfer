@@ -1,15 +1,14 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, ScrollView, StyleSheet, Text, TouchableOpacity, useAnimatedValue, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useKeepAwake } from 'expo-keep-awake';
 
 import AppHeader from '@/components/AppHeader';
 import { SelectedMedia } from '@/services/media/SelectedMedia';
-import { actionAppearance, useThemePalette } from '@/theme';
+import { actionAppearance, useReduceMotionEnabled, useThemePalette } from '@/theme';
 import { RecentActivityPanel } from './components/RecentActivityPanel';
 import { ConcurrentTransferProgress } from './components/ConcurrentTransferProgress';
-import { TransferProgressRing } from './components/TransferProgressRing';
 import { TransferResultsModal } from './components/TransferResultsModal';
 import { TransferStatsBar } from './components/TransferStatsBar';
 import { TransferSummaryCard } from './components/TransferSummaryCard';
@@ -18,10 +17,9 @@ import { useTransferController } from './useTransferController';
 import { PreparationMode } from '@/services/upload/types';
 import { formatDuration } from './transferPresentation';
 
-export function transferProgressLayout(width: number, height: number) {
+export function transferProgressLayout(_width: number, height: number) {
   return {
     compactHeight: height < 700,
-    ringSize: Math.min(height < 700 ? 190 : 240, Math.max(176, width * 0.56)),
   };
 }
 
@@ -41,15 +39,31 @@ const ActiveTransferKeepAwake = React.memo(function ActiveTransferKeepAwake() {
 });
 
 export default function TransferProgressScreen({
-  assets,
-  onCancel,
+  onTerminalStateChange,
   onComplete,
-  preparationMode = 'prepare-first',
-  skipExactDuplicates = true,
+  ...props
+}: TransferProgressScreenProps) {
+  const controller = useTransferController(props);
+  return <>
+    {!controller.isFinished && <ActiveTransferKeepAwake />}
+    <TransferProgressView {...props} onComplete={onComplete} onTerminalStateChange={onTerminalStateChange} controller={controller} />
+  </>;
+}
+
+export type TransferPresentation = ReturnType<typeof useTransferController>;
+
+/** Shared presentation: rendering this view never starts or cancels an upload. */
+export function TransferProgressView({
+  assets,
+  onComplete,
   includeAdditionalMediaComponents = false,
   onTerminalStateChange,
-}: TransferProgressScreenProps) {
+  controller,
+}: TransferProgressScreenProps & { controller: TransferPresentation }) {
   const palette = useThemePalette();
+  const reduceMotion = useReduceMotionEnabled();
+  const completionEntrance = useAnimatedValue(0);
+  const announcedCompletion = React.useRef(false);
   const {
     currentProgress,
     currentMediaMBps,
@@ -60,9 +74,10 @@ export default function TransferProgressScreen({
     isFinished,
     phase,
     hasUploadStarted,
+    queueCatchUpVisible,
     preparedFiles,
     preparationComplete,
-    activePreparationMode,
+    automaticallyStreamsLargeSelection,
     totalTransferFiles,
     duplicateCheck,
     summary,
@@ -74,15 +89,9 @@ export default function TransferProgressScreen({
     elapsedSeconds,
     resultList,
     cancelTransfer,
-  } = useTransferController({
-    assets,
-    onCancel,
-    preparationMode,
-    skipExactDuplicates,
-    includeAdditionalMediaComponents,
-  });
+  } = controller;
   const { width, height } = useWindowDimensions();
-  const { compactHeight, ringSize } = transferProgressLayout(width, height);
+  const { compactHeight } = transferProgressLayout(width, height);
 
   const errorCount = summary.failed;
   const skipCount = summary.skipped;
@@ -92,17 +101,10 @@ export default function TransferProgressScreen({
     completionSummary?.expandedFiles ?? totalTransferFiles,
     processedCount,
   );
-  const transferPhaseActive = preparationComplete || isFinished;
-  const ringCompleted = transferPhaseActive ? processedCount : preparedFiles;
-  const ringTotal = transferPhaseActive ? displayedTotalFiles : assets.length;
   const itemsRemaining = preparationComplete
     ? Math.max(0, displayedTotalFiles - processedCount)
     : Math.max(0, assets.length - preparedFiles);
   const progressBytes = currentProgress?.acknowledgedMediaBytes || 0;
-  const streamingOverlapActive = !isFinished
-    && !preparationComplete
-    && activePreparationMode === 'streaming'
-    && hasUploadStarted;
   const selectedBytes = completionSummary?.selectedBytes ?? currentProgress?.totalBytes ?? 0;
   const transferredBytes = completionSummary?.uploadedBytes ?? progressBytes;
   const showRemainingTime = preparationComplete && hasUploadStarted;
@@ -111,9 +113,6 @@ export default function TransferProgressScreen({
   const timeHint = !preparationComplete
     ? 'Final transfer size is still being determined.'
     : undefined;
-  const finalColor = errorCount === 0
-    ? palette.success
-    : (successCount + skipCount > 0 ? palette.warning : palette.error);
 
   const showAllResultsModal = React.useCallback(() => {
     setShowOnlyErrors(false);
@@ -129,9 +128,36 @@ export default function TransferProgressScreen({
     onTerminalStateChange?.(isFinished);
   }, [isFinished, onTerminalStateChange]);
 
+  React.useEffect(() => {
+    if (!isFinished) return;
+    if (!announcedCompletion.current) {
+      announcedCompletion.current = true;
+      AccessibilityInfo.announceForAccessibility?.(summary.failed > 0
+        ? `Transfer complete with ${summary.failed} failed files.`
+        : 'Transfer complete.');
+    }
+  }, [isFinished, summary.failed]);
+
+  React.useEffect(() => {
+    if (!isFinished) return;
+    completionEntrance.stopAnimation();
+    if (reduceMotion) {
+      completionEntrance.setValue(1);
+      return;
+    }
+    completionEntrance.setValue(0);
+    const animation = Animated.timing(completionEntrance, {
+      toValue: 1,
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [completionEntrance, isFinished, reduceMotion]);
+
   return (
     <View className="flex-1 bg-background dark:bg-background-dark">
-      {!isFinished && <ActiveTransferKeepAwake />}
       <SafeAreaView edges={['top']} className="bg-surface dark:bg-surface-dark">
         <AppHeader title={transferText.title} />
       </SafeAreaView>
@@ -151,24 +177,9 @@ export default function TransferProgressScreen({
             phase={phase}
             duplicateStage={duplicateCheck.stage}
             includeAdditionalMediaComponents={includeAdditionalMediaComponents}
+            automaticallyStreamsLargeSelection={automaticallyStreamsLargeSelection}
+            queueCatchUpVisible={queueCatchUpVisible}
             compact={compactHeight}
-          />
-        )}
-
-        {!isFinished && !streamingOverlapActive && (
-          <TransferProgressRing
-            size={ringSize}
-            compactHeight={compactHeight}
-            isFinished={isFinished}
-            finalColor={finalColor}
-            completedItems={ringCompleted}
-            totalItems={ringTotal}
-            unit={transferPhaseActive ? 'files' : 'assets'}
-            phaseLabel={isFinished
-              ? 'Transfer complete'
-              : preparationComplete
-                ? 'Files processed'
-                : 'Analyzing media'}
           />
         )}
 
@@ -185,7 +196,7 @@ export default function TransferProgressScreen({
           <TransferStatsBar
             itemsRemaining={itemsRemaining}
             remainingLabel={preparationComplete ? transferText.filesLeft : 'Media left to analyze'}
-            transferredBytes={streamingOverlapActive ? progressBytes : undefined}
+            transferredBytes={progressBytes}
             currentMediaMBps={currentMediaMBps}
             timeLabel={timeLabel}
             timeText={timeText}
@@ -194,29 +205,34 @@ export default function TransferProgressScreen({
         )}
 
         {isFinished && (
-          <TransferSummaryCard
-            successCount={successCount}
-            skipCount={skipCount}
-            errorCount={errorCount}
-            processedCount={processedCount}
-            selectedBytes={selectedBytes}
-            selectedMediaBytes={completionSummary?.selectedMediaBytes ?? selectedBytes}
-            additionalComponentsBytes={completionSummary?.additionalComponentsBytes ?? 0}
-            additionalComponentsFiles={completionSummary?.additionalComponentsFiles ?? 0}
-            byteTotalComplete={completionSummary?.byteTotalComplete !== false}
-            transferredBytes={transferredBytes}
-            avoidedBytes={completionSummary?.avoidedBytes ?? 0}
-            finalizationDuplicateBytes={completionSummary?.finalizationDuplicateBytes ?? 0}
-            elapsedSeconds={elapsedSeconds}
-            preparationSeconds={completionSummary?.preparationDurationMs === undefined
-              ? undefined
-              : Math.round(completionSummary.preparationDurationMs / 1000)}
-            averageMediaMBps={averageMediaMBps}
-            peakMediaMBps={peakMediaMBps}
-            resultCount={resultList.length}
-            onShowAll={showAllResultsModal}
-            onShowErrors={showErrorResultsModal}
-          />
+          <Animated.View testID="transfer-completion-content" style={{
+            opacity: completionEntrance,
+            transform: [{ translateY: reduceMotion ? 0 : completionEntrance.interpolate({ inputRange: [0, 1], outputRange: [4, 0] }) }],
+          }}>
+            <TransferSummaryCard
+              successCount={successCount}
+              skipCount={skipCount}
+              errorCount={errorCount}
+              processedCount={processedCount}
+              selectedBytes={selectedBytes}
+              selectedMediaBytes={completionSummary?.selectedMediaBytes ?? selectedBytes}
+              additionalComponentsBytes={completionSummary?.additionalComponentsBytes ?? 0}
+              additionalComponentsFiles={completionSummary?.additionalComponentsFiles ?? 0}
+              byteTotalComplete={completionSummary?.byteTotalComplete !== false}
+              transferredBytes={transferredBytes}
+              avoidedBytes={completionSummary?.avoidedBytes ?? 0}
+              finalizationDuplicateBytes={completionSummary?.finalizationDuplicateBytes ?? 0}
+              elapsedSeconds={elapsedSeconds}
+              preparationSeconds={completionSummary?.preparationDurationMs === undefined
+                ? undefined
+                : Math.round(completionSummary.preparationDurationMs / 1000)}
+              averageMediaMBps={averageMediaMBps}
+              peakMediaMBps={peakMediaMBps}
+              resultCount={resultList.length}
+              onShowAll={showAllResultsModal}
+              onShowErrors={showErrorResultsModal}
+            />
+          </Animated.View>
         )}
 
         {!isFinished && (
@@ -226,6 +242,8 @@ export default function TransferProgressScreen({
         {!isFinished && (
           <View className={compactHeight ? 'mt-2' : 'mt-4'}>
           <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={transferText.cancelTransfer}
             onPress={cancelTransfer}
             activeOpacity={actionAppearance(palette, 'destructive').activeOpacity}
             className="w-full h-14 rounded-xl items-center justify-center flex-row bg-error-soft dark:bg-error-soft-dark border border-border dark:border-border-dark"

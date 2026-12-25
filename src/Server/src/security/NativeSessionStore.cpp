@@ -1,5 +1,6 @@
 #include "security/NativeSessionStore.hpp"
 #include "common/TransferLimits.hpp"
+#include "common/SqliteChecked.hpp"
 
 #include "ipc/PipeServer.hpp"
 #include "security/PairingStore.hpp"
@@ -124,9 +125,63 @@ NativeSessionStore::NativeSessionStore(
     , m_grantMaster(randomHex(32)) {}
 
 NativeSessionStore::~NativeSessionStore() {
+    if (m_transferJournal) sqlite3_close(m_transferJournal);
     if (!m_grantMaster.empty()) {
         OPENSSL_cleanse(m_grantMaster.data(), m_grantMaster.size());
     }
+}
+
+void NativeSessionStore::openTransferJournal(const std::string& dbPath) {
+    using namespace lmt::sqlite;
+    sqlite3* raw = nullptr;
+    const int opened = sqlite3_open(dbPath.c_str(), &raw);
+    std::unique_ptr<sqlite3, decltype(&sqlite3_close)> db(raw, sqlite3_close);
+    check(opened, "open Windows transfer journal");
+    check(sqlite3_busy_timeout(db.get(), 5000), "set Windows transfer journal timeout");
+    execute(db.get(), "PRAGMA foreign_keys=ON;", "enable journal foreign keys");
+    execute(db.get(),
+        "CREATE TABLE IF NOT EXISTS windows_transfers("
+        "device_id TEXT NOT NULL, transfer_id TEXT NOT NULL, file_count INTEGER NOT NULL,"
+        "total_bytes INTEGER NOT NULL, skip_duplicates INTEGER NOT NULL,"
+        "outcome TEXT, updated_at INTEGER NOT NULL, PRIMARY KEY(device_id, transfer_id));"
+        "CREATE TABLE IF NOT EXISTS windows_files("
+        "device_id TEXT NOT NULL, transfer_id TEXT NOT NULL, file_id TEXT NOT NULL,"
+        "ordinal INTEGER NOT NULL, name TEXT NOT NULL, size_bytes INTEGER NOT NULL,"
+        "outcome TEXT, saved_name TEXT,"
+        "PRIMARY KEY(device_id, transfer_id, file_id),"
+        "FOREIGN KEY(device_id, transfer_id) REFERENCES windows_transfers(device_id, transfer_id)"
+        " ON DELETE CASCADE);", "initialize Windows transfer journal");
+    m_transferJournal = db.release();
+}
+
+void NativeSessionStore::journalSealedManifestLocked(const TransferRequest& transfer) {
+    using namespace lmt::sqlite;
+    Transaction transaction(m_transferJournal);
+    execute(m_transferJournal, "DELETE FROM windows_transfers WHERE updated_at < unixepoch() - 604800;",
+        "expire old Windows transfer records");
+    Statement insert(m_transferJournal,
+        "INSERT INTO windows_transfers(device_id,transfer_id,file_count,total_bytes,skip_duplicates,updated_at)"
+        " VALUES(?,?,?,?,?,unixepoch());");
+    insert.text(1, transfer.deviceId);
+    insert.text(2, transfer.transferId);
+    insert.integer64(3, static_cast<sqlite3_int64>(transfer.files.size()));
+    insert.integer64(4, static_cast<sqlite3_int64>(transfer.totalBytes));
+    insert.integer(5, transfer.skipExactDuplicates ? 1 : 0);
+    insert.done();
+    Statement file(m_transferJournal,
+        "INSERT INTO windows_files(device_id,transfer_id,file_id,ordinal,name,size_bytes) VALUES(?,?,?,?,?,?);");
+    for (size_t index = 0; index < transfer.files.size(); ++index) {
+        const auto& row = transfer.files[index];
+        file.text(1, transfer.deviceId);
+        file.text(2, transfer.transferId);
+        file.text(3, row.fileId);
+        file.integer64(4, static_cast<sqlite3_int64>(index));
+        file.text(5, row.name);
+        file.integer64(6, static_cast<sqlite3_int64>(row.sizeBytes));
+        file.done();
+        file.reset();
+    }
+    transaction.commit();
 }
 
 NativeSessionStore::Result NativeSessionStore::error(
@@ -251,6 +306,7 @@ bool NativeSessionStore::pairingAvailable() const {
 json NativeSessionStore::identity() const {
     return json{
         {"protocolVersion", 1},
+        {"manifestVersion", m_transferJournal ? 2 : 1},
         {"serverId", m_serverId},
         {"environment", m_environment},
         {"certificateFingerprint", m_certificateFingerprint},
@@ -271,7 +327,8 @@ void NativeSessionStore::pruneLocked() {
         } else ++it;
     }
     for (auto it = m_transfers.begin(); it != m_transfers.end();) {
-        const bool pendingExpired = (it->second.state == TransferState::Pending ||
+        const bool pendingExpired = (it->second.state == TransferState::Draft ||
+            it->second.state == TransferState::Pending ||
             it->second.state == TransferState::Denied) &&
             now > it->second.expiresAt;
         const bool activeExpired = it->second.state == TransferState::Approved &&
@@ -419,6 +476,7 @@ NativeSessionStore::Result NativeSessionStore::confirmPairing(
         }
         item->second.state = PairState::Approved;
         logNativeDiagnostic(json{{"event", "pairing_approved"}});
+        if (m_pipeServer) m_pipeServer->sendNativePairingComplete(item->second.deviceName);
     } else if (item->second.state == PairState::Pending) {
         item->second.state = PairState::SenderConfirmed;
     }
@@ -467,6 +525,7 @@ bool NativeSessionStore::approvePairing(const std::string& requestId) {
             "windows", "approval_required")) return false;
     item->second.state = PairState::Approved;
     logNativeDiagnostic(json{{"event", "pairing_approved"}});
+    if (m_pipeServer) m_pipeServer->sendNativePairingComplete(item->second.deviceName);
     return true;
 }
 
@@ -564,7 +623,8 @@ NativeSessionStore::Result NativeSessionStore::requestTransfer(
     // Terminal denial stays observable until expiry but does not consume an
     // active slot. Bound retained history separately below.
     if (std::count_if(m_transfers.begin(), m_transfers.end(), [](const auto& item) {
-            return item.second.state == TransferState::Pending ||
+            return item.second.state == TransferState::Draft ||
+                item.second.state == TransferState::Pending ||
                 item.second.state == TransferState::Approved;
         }) >= MaxTransferRequests ||
         std::any_of(m_transfers.begin(), m_transfers.end(), [&](const auto& item) {
@@ -593,26 +653,192 @@ NativeSessionStore::Result NativeSessionStore::requestTransfer(
     request.tokenHash = sha256Hex(token);
     const std::string requestId = request.requestId;
     const std::string transferId = request.transferId;
+    request.totalBytes = totalBytes;
+    for (size_t index = 0; index < request.files.size(); ++index)
+        request.fileIndices.emplace(request.files[index].fileId, index);
+    auto inserted = m_transfers.emplace(requestId, std::move(request)).first;
+    submitApprovalLocked(inserted->second);
+    return {202, json{{"requestId", requestId}, {"transferId", transferId},
+        {"status", "pending"}, {"expiresInSeconds", 120}}};
+}
 
+void NativeSessionStore::submitApprovalLocked(TransferRequest& request) {
     json names = json::array();
-    for (size_t index = 0; index < std::min<size_t>(5, request.files.size()); ++index) {
-        names.push_back(request.files[index].name);
+    const size_t displayed = request.paged ? std::min<size_t>(5, request.files.size()) : request.files.size();
+    for (size_t index = 0; index < displayed; ++index) {
+        auto displayName = request.files[index].name;
+        for (auto& ch : displayName) if (static_cast<unsigned char>(ch) < 32) ch = ' ';
+        names.push_back(std::move(displayName));
     }
     const std::string displaySummary = json{
-            {"requestId", requestId}, {"deviceId", request.deviceId},
-            {"deviceName", request.deviceName}, {"ip", ip},
-            {"fileCount", request.files.size()}, {"totalBytes", totalBytes},
-            {"sampleNames", names}
+            {"requestId", request.requestId}, {"deviceId", request.deviceId},
+            {"deviceName", request.deviceName}, {"ip", request.ip},
+            {"fileCount", request.files.size()}, {"totalBytes", request.totalBytes},
+            {request.paged ? "sampleNames" : "fileNames", std::move(names)}
         }.dump();
-    m_transfers.emplace(requestId, std::move(request));
     logNativeDiagnostic(json{{"event", "transfer_requested"},
-        {"fileCount", body["files"].size()}, {"totalBytes", totalBytes}});
+        {"fileCount", request.files.size()}, {"totalBytes", request.totalBytes}});
     // Publish only after the request is addressable by an immediate GUI
     // approval command. The pipe consumer may respond before this HTTP request
     // has returned to the sender.
-    if (m_pipeServer) m_pipeServer->sendNativeTransferRequest(displaySummary);
-    return {202, json{{"requestId", requestId}, {"transferId", transferId},
-        {"status", "pending"}, {"expiresInSeconds", 120}}};
+    if (!m_pipeServer) return;
+    if (request.paged) {
+        for (size_t start = 0; start < request.files.size(); start += 256) {
+            json page = json::array();
+            for (size_t i = start; i < std::min(start + 256, request.files.size()); ++i)
+                page.push_back(json::array({request.files[i].name, "pending", request.files[i].sizeBytes}));
+            m_pipeServer->sendControlResponse("native_file_page", json{
+                {"requestId", request.requestId}, {"offset", start}, {"files", std::move(page)}
+            }.dump());
+        }
+    }
+    m_pipeServer->sendNativeTransferRequest(displaySummary);
+}
+
+NativeSessionStore::Result NativeSessionStore::stageTransfer(
+    const json& body, const std::string& credential, const std::string& ip) {
+    constexpr size_t MaxPagedFiles = 10'000;
+    constexpr size_t MaxPageFiles = 128;
+    if (!isLocalSubnetAddress(ip)) return error(403, "source_not_local", "Use a local network.");
+    std::lock_guard lock(m_mutex);
+    auto device = m_pairingStore->findDeviceByCredential(credential);
+    if (!device || device->clientType != "windows" ||
+        device->authorizationMode != "approval_required")
+        return error(401, "credential_rejected", "The trusted-device credential was rejected.");
+    if (!m_transferJournal)
+        return error(503, "transfer_journal_unavailable", "The Windows transfer journal is unavailable.");
+
+    const auto session = body.value("clientSessionId", "");
+    if (session.size() != 36 || session.rfind("win-", 0) != 0 || !isHex(session.substr(4), 32))
+        return error(400, "invalid_transfer_request", "The transfer identity is invalid.");
+    const auto operation = body.value("operation", "");
+    const auto transferId = session.substr(4);
+    if (operation == "inspect") {
+        lmt::sqlite::Statement read(m_transferJournal,
+            "SELECT t.file_count,t.total_bytes,t.outcome,"
+            "count(CASE WHEN f.outcome='received' THEN 1 END),"
+            "count(CASE WHEN f.outcome='skipped' THEN 1 END),"
+            "coalesce(sum(CASE WHEN f.outcome='received' THEN f.size_bytes ELSE 0 END),0)"
+            " FROM windows_transfers t JOIN windows_files f USING(device_id,transfer_id)"
+            " WHERE t.device_id=? AND t.transfer_id=? GROUP BY t.device_id,t.transfer_id;");
+        read.text(1, device->id);
+        read.text(2, transferId);
+        if (read.step() != SQLITE_ROW)
+            return error(404, "transfer_request_expired", "The transfer record is unavailable.");
+        const auto outcome = reinterpret_cast<const char*>(sqlite3_column_text(read.get(), 2));
+        return {200, json{{"fileCount", sqlite3_column_int64(read.get(), 0)},
+            {"totalBytes", sqlite3_column_int64(read.get(), 1)},
+            {"outcome", outcome ? json(outcome) : json(nullptr)},
+            {"received", sqlite3_column_int64(read.get(), 3)},
+            {"skipped", sqlite3_column_int64(read.get(), 4)},
+            {"savedBytes", sqlite3_column_int64(read.get(), 5)}}};
+    }
+    pruneLocked();
+    auto item = std::find_if(m_transfers.begin(), m_transfers.end(), [&](const auto& existing) {
+        return existing.second.paged && existing.second.deviceId == device->id &&
+            existing.second.transferId == session.substr(4);
+    });
+
+    if (operation == "create") {
+        const auto count = body.value("fileCount", size_t{0});
+        const auto skip = body.value("skipExactDuplicates", true);
+        if (count == 0 || count > MaxPagedFiles)
+            return error(400, "invalid_transfer_manifest", "The selected file count exceeds the receiver limit.");
+        if (item == m_transfers.end()) {
+            lmt::sqlite::Statement record(m_transferJournal,
+                "SELECT 1 FROM windows_transfers WHERE device_id=? AND transfer_id=?;");
+            record.text(1, device->id);
+            record.text(2, transferId);
+            if (record.step() == SQLITE_ROW)
+                return error(409, "transfer_already_recorded", "A sealed transfer already uses this identity.");
+            if (m_transfers.size() >= MaxTransferRequests * 4 ||
+                std::count_if(m_transfers.begin(), m_transfers.end(), [](const auto& entry) {
+                    const auto state = entry.second.state;
+                    return state == TransferState::Draft || state == TransferState::Pending ||
+                        state == TransferState::Approved;
+                }) >= MaxTransferRequests)
+                return error(409, "transfer_limit", "The receiver is busy with other transfers.");
+            TransferRequest draft;
+            draft.requestId = randomHex(16);
+            draft.transferId = session.substr(4);
+            draft.deviceId = device->id;
+            draft.deviceName = device->name;
+            draft.ip = ip;
+            draft.expectedFiles = count;
+            draft.paged = true;
+            draft.state = TransferState::Draft;
+            draft.skipExactDuplicates = skip;
+            draft.createdAt = draft.lastActivity = m_now();
+            draft.expiresAt = m_now() + PairingLifetime;
+            auto requestId = draft.requestId;
+            item = m_transfers.emplace(requestId, std::move(draft)).first;
+        }
+        if (item->second.expectedFiles != count || item->second.skipExactDuplicates != skip)
+            return error(409, "manifest_changed", "The manifest changed. Start a new transfer.");
+        return {200, json{{"nextOffset", item->second.files.size()}}};
+    }
+    if (item == m_transfers.end()) return error(404, "transfer_request_expired", "The draft has expired.");
+    auto& draft = item->second;
+    if (operation == "seal") {
+        if (draft.files.size() != draft.expectedFiles)
+            return error(409, "manifest_incomplete", "The receiver is still missing manifest pages.");
+        if (draft.state == TransferState::Draft) {
+            if (std::any_of(m_transfers.begin(), m_transfers.end(), [&](const auto& entry) {
+                return entry.second.deviceId == device->id && entry.second.state == TransferState::Pending;
+            })) return error(409, "transfer_already_pending", "Another approval is pending for this computer.");
+            journalSealedManifestLocked(draft);
+            draft.state = TransferState::Pending;
+            draft.expiresAt = m_now() + PairingLifetime;
+            std::string material;
+            appendCanonical(material, "LMT-WINDOWS-TRANSFER-GRANT-V1");
+            appendCanonical(material, draft.requestId);
+            appendCanonical(material, draft.transferId);
+            appendCanonical(material, draft.deviceId);
+            draft.tokenHash = sha256Hex(hmacHex(m_grantMaster, material));
+            submitApprovalLocked(draft);
+        }
+        return {202, json{{"requestId", draft.requestId}, {"transferId", draft.transferId}}};
+    }
+
+    if (operation != "append" || !body.contains("files") || !body["files"].is_array() ||
+        body["files"].empty() || body["files"].size() > MaxPageFiles)
+        return error(400, "invalid_manifest_page", "The manifest page is invalid.");
+    const size_t offset = body.value("offset", std::numeric_limits<size_t>::max());
+    if (offset > draft.files.size() || body["files"].size() > draft.expectedFiles - offset)
+        return error(409, "invalid_manifest_offset", "Send the next manifest page in order.");
+    const bool replay = offset < draft.files.size();
+    if ((!replay && draft.state != TransferState::Draft) ||
+        (replay && body["files"].size() > draft.files.size() - offset))
+        return error(409, "manifest_changed", "This manifest page cannot be changed.");
+
+    std::vector<TransferFile> page;
+    unsigned long long bytes = 0;
+    for (const auto& value : body["files"]) {
+        TransferFile file{value.value("fileId", ""), value.value("name", ""),
+            value.value("sizeBytes", 0ULL)};
+        if (!isSafeIdentifier(file.fileId, 128) || file.fileId.rfind(session + "-", 0) != 0 ||
+            file.name.empty() || file.name.size() > 200 || file.sizeBytes == 0 || file.sizeBytes > MaxFileBytes)
+            return error(400, "invalid_transfer_manifest", "A transfer file entry is invalid.");
+        if (replay) {
+            const auto& existing = draft.files[offset + page.size()];
+            if (existing.fileId != file.fileId || existing.name != file.name || existing.sizeBytes != file.sizeBytes)
+                return error(409, "manifest_changed", "A previously submitted page changed.");
+        } else if (draft.fileIndices.find(file.fileId) != draft.fileIndices.end() ||
+            std::any_of(page.begin(), page.end(), [&](const auto& entry) { return entry.fileId == file.fileId; })) {
+            return error(400, "invalid_transfer_manifest", "The manifest contains duplicate file IDs.");
+        }
+        bytes += file.sizeBytes;
+        page.push_back(std::move(file));
+    }
+    if (!replay) {
+        for (auto& file : page) {
+            draft.fileIndices.emplace(file.fileId, draft.files.size());
+            draft.files.push_back(std::move(file));
+        }
+        draft.totalBytes += bytes;
+        draft.expiresAt = m_now() + PairingLifetime;
+    }
+    return {200, json{{"nextOffset", draft.files.size()}}};
 }
 
 std::optional<std::string> NativeSessionStore::transferTokenLocked(
@@ -697,29 +923,111 @@ bool NativeSessionStore::authorizeFile(
     });
     if (transfer == m_transfers.end() ||
         transfer->second.skipExactDuplicates != skipExactDuplicates) return false;
-    auto file = std::find_if(transfer->second.files.begin(), transfer->second.files.end(),
-        [&](const auto& value) {
-            return value.fileId == fileId && value.name == name &&
-                value.sizeBytes == sizeBytes;
-        });
-    if (file == transfer->second.files.end()) return false;
+    const auto index = transfer->second.fileIndices.find(fileId);
+    if (index == transfer->second.fileIndices.end()) return false;
+    const auto& file = transfer->second.files[index->second];
+    if (file.name != name || file.sizeBytes != sizeBytes) return false;
     transfer->second.lastActivity = m_now();
     return true;
 }
 
 void NativeSessionStore::markFileTerminal(
-    const std::string& transferId, const std::string& fileId) {
+    const std::string& transferId, const std::string& token, const std::string& fileId, bool skipped,
+    const std::string& savedName) {
     std::lock_guard lock(m_mutex);
+    const auto tokenHash = sha256Hex(token);
     auto transfer = std::find_if(m_transfers.begin(), m_transfers.end(), [&](const auto& value) {
-        return value.second.transferId == transferId;
+        return value.second.transferId == transferId &&
+            constantTimeEqual(value.second.tokenHash, tokenHash);
     });
     if (transfer == m_transfers.end()) return;
-    auto file = std::find_if(transfer->second.files.begin(), transfer->second.files.end(),
-        [&](const auto& value) { return value.fileId == fileId; });
-    if (file != transfer->second.files.end()) file->terminal = true;
+    auto index = transfer->second.fileIndices.find(fileId);
+    if (index != transfer->second.fileIndices.end()) {
+        auto& file = transfer->second.files[index->second];
+        if (!file.terminal) {
+            if (transfer->second.paged) {
+                lmt::sqlite::Transaction transaction(m_transferJournal);
+                lmt::sqlite::Statement update(m_transferJournal,
+                    "UPDATE windows_files SET outcome=?,saved_name=?"
+                    " WHERE device_id=? AND transfer_id=? AND file_id=? AND outcome IS NULL;");
+                update.text(1, skipped ? "skipped" : "received");
+                update.text(2, savedName);
+                update.text(3, transfer->second.deviceId);
+                update.text(4, transferId);
+                update.text(5, fileId);
+                update.done();
+                lmt::sqlite::Statement touch(m_transferJournal,
+                    "UPDATE windows_transfers SET updated_at=unixepoch() WHERE device_id=? AND transfer_id=?;");
+                touch.text(1, transfer->second.deviceId);
+                touch.text(2, transferId);
+                touch.done();
+                transaction.commit();
+            }
+            file.terminal = true;
+            file.skipped = skipped;
+            file.savedName = savedName;
+        }
+    }
     // Keep a completed grant alive until the sender performs authenticated
     // cleanup. This preserves idempotent final-chunk retries when the response
     // is lost after the receiver has committed the file.
+}
+
+void NativeSessionStore::publishTransferResult(
+    const std::string& transferId, const std::string& token, const std::string& outcome,
+    const std::string& timing) {
+    if (!m_pipeServer) return;
+    std::lock_guard lock(m_mutex);
+    const auto tokenHash = sha256Hex(token);
+    const auto item = std::find_if(m_transfers.begin(), m_transfers.end(), [&](const auto& entry) {
+        return entry.second.transferId == transferId &&
+            constantTimeEqual(entry.second.tokenHash, tokenHash);
+    });
+    if (item == m_transfers.end() || item->second.resultPublished ||
+        (item->second.state != TransferState::Approved &&
+         item->second.state != TransferState::Cancelled)) return;
+
+    const auto& transfer = item->second;
+    if (transfer.paged) {
+        lmt::sqlite::Statement finish(m_transferJournal,
+            "UPDATE windows_transfers SET outcome=?,updated_at=unixepoch() WHERE device_id=? AND transfer_id=?;");
+        finish.text(1, outcome);
+        finish.text(2, transfer.deviceId);
+        finish.text(3, transfer.transferId);
+        finish.done();
+    }
+    json files = json::array();
+    size_t saved = 0;
+    size_t skipped = 0;
+    unsigned long long savedBytes = 0;
+    size_t offset = 0;
+    for (const auto& file : transfer.files) {
+        if (file.terminal && file.skipped) ++skipped;
+        if (file.terminal && !file.skipped) { ++saved; savedBytes += file.sizeBytes; }
+        auto displayName = file.savedName.empty() || file.skipped ? file.name : file.savedName;
+        for (auto& ch : displayName) if (static_cast<unsigned char>(ch) < 32) ch = ' ';
+        const auto status = !file.terminal ? "not_received" :
+            file.skipped ? "skipped" : "received";
+        files.push_back(json::array({std::move(displayName), status, file.sizeBytes}));
+        if (transfer.paged && (files.size() == 256 || offset + files.size() == transfer.files.size())) {
+            m_pipeServer->sendControlResponse("native_file_page", json{
+                {"requestId", transfer.requestId}, {"offset", offset}, {"files", files}
+            }.dump());
+            offset += files.size();
+            files.clear();
+        }
+    }
+    json result{
+        {"requestId", transfer.requestId}, {"deviceName", transfer.deviceName},
+        {"outcome", outcome}, {"files", std::move(files)}
+    };
+    if (transfer.paged) result["totals"] = {{"received", saved}, {"skipped", skipped},
+        {"notReceived", transfer.files.size() - saved - skipped}, {"savedBytes", savedBytes}};
+    if (!timing.empty() && timing.size() <= 64 &&
+        timing.find_first_not_of("0123456789,") == std::string::npos)
+        result["timing"] = timing;
+    m_pipeServer->sendNativeTransferResult(result.dump());
+    item->second.resultPublished = true;
 }
 
 NativeSessionStore::Result NativeSessionStore::cancelTransfer(

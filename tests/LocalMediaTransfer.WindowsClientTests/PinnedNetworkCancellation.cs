@@ -64,7 +64,7 @@ internal static class PinnedNetworkCancellation
                     if (read == 0) throw new IOException("Client closed before sending its request.");
                     received += read;
                 }
-                await tls.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 100000\r\nConnection: close\r\n\r\n"), serverStop.Token);
+                await tls.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Length: 4096\r\nConnection: close\r\n\r\n"), serverStop.Token);
                 await tls.FlushAsync(serverStop.Token);
                 headersSent.TrySetResult();
                 while (!serverStop.IsCancellationRequested)

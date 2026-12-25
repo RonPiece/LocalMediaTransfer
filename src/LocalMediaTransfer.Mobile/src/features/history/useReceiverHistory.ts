@@ -4,7 +4,7 @@ import { Alert } from 'react-native';
 import { clearProblemPreviews } from '@/services/history/ProblemPreviewStore';
 import { api } from '@/api/ApiClient';
 import { TransferHistoryItem } from '@/api/types';
-import { normalizeHistoryItems } from '@/features/dashboard/hooks/useDashboardHistory';
+import { normalizeHistoryItems } from './historyPresentation';
 
 export function useReceiverHistory({ isConnected }: { isConnected: boolean }) {
   const [items, setItems] = React.useState<TransferHistoryItem[]>([]);
@@ -49,8 +49,8 @@ export function useReceiverHistory({ isConnected }: { isConnected: boolean }) {
   const confirmClear = React.useCallback(() => {
     const scope = api.url;
     Alert.alert(
-      'Delete receiver history?',
-      'This permanently deletes the saved transfer history from the connected receiver.',
+      'Clear this phone’s results?',
+      'Clear the results shown on this phone for this connection?',
       [
         { text: 'Cancel', style: 'cancel' },
         {

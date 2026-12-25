@@ -2,6 +2,9 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using LocalMediaTransfer.GUI.AppServices;
 using LocalMediaTransfer.GUI.Services;
 using System;
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using LocalMediaTransfer.GUI.Models;
 using System.Net.NetworkInformation;
 using System.Threading.Tasks;
 
@@ -123,5 +126,47 @@ namespace LocalMediaTransfer.GUI.Features.Network
             NetworkInterfaceType.FastEthernetT => "\uE839",
             _ => "\uE774"
         };
+
+        private const int MaxHistoryEntries = 120;
+        public ObservableCollection<ConnectionEntry> History { get; } = new();
+
+        public void RebuildConnectionHistory(ObservableCollection<LogEntry> logs)
+        {
+            History.Clear();
+            for (int i = logs.Count - 1; i >= 0; i--)
+            {
+                if (ConnectionHistoryMapper.TryMap(logs[i], out var historyEntry))
+                {
+                    History.Insert(0, historyEntry);
+                }
+            }
+            TrimHistory();
+        }
+
+        public void ApplyNetworkLogChange(NotifyCollectionChangedEventArgs e)
+        {
+            if (e.NewItems == null || e.NewItems.Count == 0)
+            {
+                return;
+            }
+
+            foreach (var item in e.NewItems)
+            {
+                if (item is LogEntry logEntry && ConnectionHistoryMapper.TryMap(logEntry, out var historyEntry))
+                {
+                    History.Insert(0, historyEntry);
+                }
+            }
+
+            TrimHistory();
+        }
+
+        private void TrimHistory()
+        {
+            while (History.Count > MaxHistoryEntries)
+            {
+                History.RemoveAt(History.Count - 1);
+            }
+        }
     }
 }

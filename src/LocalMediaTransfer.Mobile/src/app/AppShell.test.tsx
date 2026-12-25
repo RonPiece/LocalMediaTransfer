@@ -6,6 +6,7 @@ import { api } from '@/api/ApiClient';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 import { nativeCapabilities } from '@/services/NativeCapabilities';
+import * as runtimeEnvironment from '@/config/runtimeEnvironment';
 
 type NativeCapabilitiesMock = typeof nativeCapabilities & { available: boolean };
 
@@ -63,6 +64,8 @@ jest.mock('expo-secure-store', () => ({
 }));
 
 jest.mock('expo-crypto', () => ({
+  CryptoDigestAlgorithm: { SHA256: 'SHA-256' },
+  digestStringAsync: async (_algorithm: string, value: string) => require('crypto').createHash('sha256').update(value).digest('hex'),
   getRandomBytesAsync: jest.fn().mockResolvedValue(new Uint8Array(32).fill(7)),
 }));
 
@@ -120,13 +123,45 @@ describe('App Routing Logic', () => {
     (api.pingServer as jest.Mock).mockResolvedValue(true);
   });
 
+  it('keeps UI Preview unavailable in the production application', async () => {
+    const screen = await renderApp();
+    expect(screen.queryByLabelText('Open UI Preview')).toBeNull();
+    await act(async () => { fireEvent.press(screen.getByLabelText('Settings')); });
+    expect(screen.queryByLabelText('Open UI Preview')).toBeNull();
+  });
+
+  it('exposes UI Preview only in TEST Settings, including before pairing', async () => {
+    const environment = jest.spyOn(runtimeEnvironment, 'mobileClientEnvironment').mockReturnValue('test');
+    (nativeCapabilities.getInstalledEnvironment as jest.Mock).mockReturnValue('test');
+    try {
+      const screen = await renderApp();
+      expect(screen.queryByLabelText('Open UI Preview')).toBeNull();
+      await act(async () => { fireEvent.press(screen.getByLabelText('Settings')); });
+      expect(screen.getByLabelText('Open UI Preview')).toBeTruthy();
+      screen.unmount();
+    } finally { environment.mockRestore(); }
+  });
+
   it('blocks a mismatched installed app before reading saved trust or connecting', async () => {
     (nativeCapabilities.getInstalledEnvironment as jest.Mock).mockReturnValue('test');
     const { getByText, queryByText } = await renderApp();
-    expect(getByText('App environment mismatch')).toBeTruthy();
+    expect(getByText('App environment mismatch').props.style).toEqual(
+      expect.objectContaining({ color: '#9B2119' }),
+    );
     expect(queryByText('Pair with a receiver on your local network')).toBeNull();
     expect(SecureStore.getItemAsync).not.toHaveBeenCalled();
     expect(api.pingServer).not.toHaveBeenCalled();
+  });
+
+  it('shows an unrecognized installed environment with readable error text', async () => {
+    (nativeCapabilities.getInstalledEnvironment as jest.Mock).mockReturnValue(null);
+    const { getByText } = await renderApp();
+    expect(getByText('App environment mismatch').props.style).toEqual(
+      expect.objectContaining({ color: '#9B2119' }),
+    );
+    expect(getByText(/This installed app is unrecognized/).props.style).toEqual(
+      expect.objectContaining({ color: '#3B2725' }),
+    );
   });
 
   it('verifies the server and transitions to Home', async () => {

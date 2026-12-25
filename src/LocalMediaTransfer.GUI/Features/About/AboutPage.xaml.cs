@@ -17,7 +17,15 @@ namespace LocalMediaTransfer.GUI.Features.About
             var version = typeof(AboutPage).Assembly.GetName().Version;
             VersionText.Text = version is null
                 ? "Version unavailable"
-                : $"Desktop and server version {version.Major}.{version.Minor}.{version.Build}";
+                : $"Version {version.Major}.{version.Minor}.{version.Build}";
+        }
+
+        private async void CheckForUpdates_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is not Button button || XamlRoot is not { } root) return;
+            button.IsEnabled = false;
+            try { await WindowsUpdateCheck.ShowAsync(root); }
+            finally { button.IsEnabled = true; }
         }
 
         private void Page_SizeChanged(object sender, SizeChangedEventArgs e)

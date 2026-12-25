@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 
 import { api } from '@/api/ApiClient';
-import { connectionStorageKeys } from '@/config/storageKeys';
+import { connectionStorageKeys, receiverCredentialKey } from '@/config/storageKeys';
 import { SelectedMedia } from '@/services/media/SelectedMedia';
 import { nativeCapabilities } from '@/services/NativeCapabilities';
 import { mobileClientEnvironment } from '@/config/runtimeEnvironment';
@@ -21,18 +21,23 @@ import { SavedConnection, ScreenState } from './types';
 import { PreparationMode } from '@/services/upload/types';
 import { useReceiverHistory } from '@/features/history/useReceiverHistory';
 import { pruneProblemPreviews } from '@/services/history/ProblemPreviewStore';
+import { PreviewWorkspace } from '@lmt/ui-preview';
+import { createActiveConnection } from '@/features/connection/connectionPresentation';
 
 export default function AppShell() {
   const requestedEnvironment = mobileClientEnvironment(nativeCapabilities.available);
   const installedEnvironment = nativeCapabilities.getInstalledEnvironment();
   if (installedEnvironment !== requestedEnvironment) {
-    return <View accessibilityRole="alert" style={{ flex: 1, justifyContent: 'center', padding: 24 }}>
-      <Text style={{ fontSize: 20, fontWeight: '600' }}>App environment mismatch</Text>
-      <Text style={{ marginTop: 12 }}>
-        This installed app is {installedEnvironment ?? 'unrecognized'}, but Metro is requesting {requestedEnvironment}.
-        Start the matching Metro environment or install the matching app build.
+    return <View accessibilityRole="alert" style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#FFF7F6' }}>
+      <Text style={{ color: '#9B2119', fontSize: 20, fontWeight: '600' }}>App environment mismatch</Text>
+      <Text style={{ color: '#3B2725', marginTop: 12 }}>
+        This installed app is {installedEnvironment ?? 'unrecognized'}, but its JavaScript requests {requestedEnvironment}.
+        Install the matching app build.
       </Text>
     </View>;
+  }
+  if (requestedEnvironment === 'test') {
+    return <PreviewWorkspace><MatchedAppShell /></PreviewWorkspace>;
   }
   return <MatchedAppShell />;
 }
@@ -194,7 +199,7 @@ function MatchedAppShell() {
 
   const handleTrustedReconnect = React.useCallback(async () => {
     if (!savedReceiver || connectionAttemptRef.current) return;
-    const credential = await SecureStore.getItemAsync(connectionStorageKeys.deviceCredential()).catch(() => null);
+    const credential = await SecureStore.getItemAsync(await receiverCredentialKey(savedReceiver)).catch(() => null);
     if (!credential) {
       showAlertOnce('Pairing required', 'The approved-device credential is missing. Scan the Windows QR code again.');
       return;
@@ -265,6 +270,8 @@ function MatchedAppShell() {
         onSelectTab: setAppState,
       }}
       connection={{
+        activeConnection: createActiveConnection({ address: api.url, isConnected: isServerConnected,
+          savedReceiver, discoveredServers, security: connectionSecurity, healthStatus: connectionHealthStatus }),
         isServerConnected: isServerConnected,
         isConnecting: isConnecting,
         pairingDesktopName: pairingDesktopName,

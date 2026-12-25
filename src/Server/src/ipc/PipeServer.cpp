@@ -351,8 +351,7 @@ void PipeServer::sendTransferHistory(const std::string& sessionsJson) {
     for (auto& session : sessions) {
         if (session.is_object()) {
             // The WinUI activity page consumes session totals only. Per-file
-            // details can exceed the pipe's bounded frame after a large run
-            // and remain available through the authenticated HTTP history API.
+            // details can exceed the pipe's bounded frame after a large run.
             session.erase("files");
         }
     }
@@ -378,6 +377,12 @@ void PipeServer::sendNativePairingRequest(const std::string& requestJson) {
     } catch (...) {}
 }
 
+void PipeServer::sendNativePairingComplete(const std::string& deviceName) {
+    sendMessage("native_pairing_complete", json{
+        {"type", "native_pairing_complete"}, {"data", {{"deviceName", deviceName}}}
+    }.dump());
+}
+
 void PipeServer::sendNativeTransferRequest(const std::string& requestJson) {
     try {
         sendMessage("native_transfer_request", json{
@@ -385,6 +390,12 @@ void PipeServer::sendNativeTransferRequest(const std::string& requestJson) {
             {"data", json::parse(requestJson)}
         }.dump());
     } catch (...) {}
+}
+
+void PipeServer::sendNativeTransferResult(const std::string& resultJson) {
+    sendMessage("native_transfer_result", json{
+        {"type", "native_transfer_result"}, {"data", json::parse(resultJson)}
+    }.dump());
 }
 
 void PipeServer::sendTrustedDevices(const std::string& devicesJson) {

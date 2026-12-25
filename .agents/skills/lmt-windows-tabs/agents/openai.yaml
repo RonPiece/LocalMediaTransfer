@@ -1,0 +1,4 @@
+interface:
+  display_name: "Local Media Transfer Windows tabs"
+  short_description: "Trace transfer state and verify all seven Windows tabs"
+  default_prompt: "Use $lmt-windows-tabs to review how this change affects the Windows transfer experience."

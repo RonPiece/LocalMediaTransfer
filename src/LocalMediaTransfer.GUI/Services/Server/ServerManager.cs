@@ -119,6 +119,30 @@ namespace LocalMediaTransfer.GUI.Services
             }
         }
 
+        public TimeSpan? Uptime
+        {
+            get
+            {
+                lock (_stateLock)
+                {
+                    if (_state != ServerManagerState.Running || _ownedProcess == null) return null;
+                    try
+                    {
+                        if (_ownedProcess.HasExited) return null;
+                        var fileTime = _ownedProcess.StartTimeUtcFileTime;
+                        if (fileTime <= 0) return null;
+                        var start = DateTime.FromFileTimeUtc(fileTime);
+                        var age = DateTime.UtcNow - start;
+                        return age < TimeSpan.Zero ? TimeSpan.Zero : age;
+                    }
+                    catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or ArgumentOutOfRangeException)
+                    {
+                        return null;
+                    }
+                }
+            }
+        }
+
         public bool IsRunning
         {
             get

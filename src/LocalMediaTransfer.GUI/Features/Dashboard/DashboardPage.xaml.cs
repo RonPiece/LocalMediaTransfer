@@ -28,11 +28,12 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
         {
             InitializeComponent();
             NavigationCacheMode = NavigationCacheMode.Required;
+            ActualThemeChanged += (_, _) => RenderReceiver();
             DataContext = ViewModel;
             _isDashboardInitialized = true;
             ConnectionModeSelector.SelectionChanged += ConnectionModeSelector_SelectionChanged;
             
-            NearbyReceiverToggle.IsOn = AppSettingsService.NearbyDesktopDiscovery;
+
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -42,6 +43,9 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
             if (e.Parameter is MainWindow mainWindow)
             {
                 _mainWindow = mainWindow;
+                mainWindow.DiscoveryChanged += RefreshDiscovery;
+                RefreshDiscovery();
+                mainWindow.ReceiverChanged += RenderReceiver;
                 _pipeClient = mainWindow.PipeClient;
                 _pipeClient.ConnectionChanged += OnPipeConnectionChanged;
                 _pipeClient.BrowserLinkConsumed += OnBrowserLinkConsumed;
@@ -50,7 +54,9 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
                 
                 // The mobile pairing QR is always available. Browser credentials are
                 // created only by the user's explicit flyout action.
-                _ = RefreshIosPairingAsync(mainWindow);
+                if (_ready && mainWindow.ReceiverStatus == AppShellStatusKind.Running)
+                    _ = RefreshIosPairingAsync(mainWindow);
+                RenderReceiver();
                 if (ViewModel.IsBrowserLinkFresh)
                 {
                     if (ViewModel.MarkBrowserLinkConsumed(
@@ -72,7 +78,11 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
                 _pipeClient.BrowserLinkConsumed -= OnBrowserLinkConsumed;
             }
             if (_mainWindow != null)
+            {
+                _mainWindow.DiscoveryChanged -= RefreshDiscovery;
                 _mainWindow.PendingApprovalsChanged -= OnPendingApprovalsChanged;
+                _mainWindow.ReceiverChanged -= RenderReceiver;
+            }
             _browserLinkTimer?.Stop();
         }
 
@@ -105,9 +115,10 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
                 ConnectionModeSelector.SelectedIndex = ViewModel.SelectedConnectionModeIndex;
                 _isUpdatingConnectionMode = false;
 
-                if (!string.IsNullOrWhiteSpace(ViewModel.QrPayload))
+                if (_ready && !string.IsNullOrWhiteSpace(ViewModel.QrPayload))
                 {
-                    QrCodeImage.Source = await QrCodeService.CreateBitmapAsync(ViewModel.QrPayload);
+                    var image = await QrCodeService.CreateBitmapAsync(ViewModel.QrPayload);
+                    if (_ready) QrCodeImage.Source = image;
                 }
             }
             catch (Exception ex)
@@ -120,26 +131,47 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
             }
         }
 
-        private async void RestartServer_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
+        private bool _ready;
+        private void RenderReceiver()
         {
-            if (App.MainWindow is MainWindow mainWindow && mainWindow.ServerManager != null)
+            if (_mainWindow is not { } window) return;
+            bool ready = window.ReceiverStatus == AppShellStatusKind.Running && window.ReceiverOperation == null;
+            bool offline = window.IsStoppingReceiver ||
+                (window.ReceiverOperation == null && window.ReceiverStatus is AppShellStatusKind.Stopped or
+                    AppShellStatusKind.Error or AppShellStatusKind.Conflict);
+            ReadinessBadge.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[
+                offline ? "SystemFillColorCriticalBackgroundBrush" : "LmtTint"];
+            Readiness.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[
+                offline ? "SystemFillColorCriticalBrush" : "LmtAccent"];
+            Readiness.Text = window.ReceiverOperation ?? (window.ReceiverStatus switch
             {
-                await ViewModel.RestartServerAsync(mainWindow);
-                await RefreshQrImageAsync();
+                AppShellStatusKind.Running => "Ready",
+                AppShellStatusKind.Starting => "Starting…",
+                AppShellStatusKind.Connecting => "Verifying…",
+                AppShellStatusKind.Stopped => "Stopped",
+                AppShellStatusKind.Conflict => "Receiver conflict",
+                _ => "Receiver error"
+            });
+            NearbyReceiverToggle.IsEnabled = ready;
+            BrowserTransferButton.IsEnabled = ready;
+            if (!ready)
+            {
+                _ready = false;
+                _pairingTimer?.Stop();
+                _isPairingWindowOpen = false;
+                SetPairingControls(false, false);
+                NativeReceiverStatus.Text = "Pairing is unavailable until the receiver is ready.";
+                ViewModel.ExpireBrowserLink("Start the receiver before creating a browser link.");
                 _browserLinkTimer?.Stop();
-                await UpdateBrowserLinkPresentationAsync(refreshQr: false);
+                QrCodeImage.Source = null;
+                _ = UpdateBrowserLinkPresentationAsync(refreshQr: false);
             }
-        }
-
-        private async void StopServer_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e)
-        {
-            if (App.MainWindow is MainWindow mainWindow && mainWindow.ServerManager != null)
+            else if (!_ready)
             {
-                await ViewModel.StopServerAsync(mainWindow);
-                ViewModel.ExpireBrowserLink(
-                    "The receiver is stopped. Start it before creating a browser link.");
-                _browserLinkTimer?.Stop();
-                await UpdateBrowserLinkPresentationAsync(refreshQr: false);
+                _ready = true;
+                SetPairingControls(false, false);
+                NativeReceiverStatus.Text = "Pairing closed · Opens for 2 minutes.";
+                _ = RefreshIosPairingAsync(window);
             }
         }
 
@@ -385,7 +417,7 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
                 _pairingSecondsRemaining = 0;
                 SetPairingControls(isOpen: false, isBusy: false);
                 NativeReceiverStatus.Text =
-                    "Ready. Windows pairing is closed; every incoming transfer requires approval.";
+                    "Pairing closed · Opens for 2 minutes.";
                 return;
             }
 
@@ -400,8 +432,9 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
         {
             PairWindowsButton.Content = isBusy && !isOpen
                 ? "Opening pairing…"
-                : isOpen ? "Pairing open" : "Pair a Windows computer";
-            PairWindowsButton.IsEnabled = !isOpen && !isBusy;
+                : isOpen ? "Pairing open" : "Open pairing";
+            PairWindowsButton.Visibility = isOpen ? Visibility.Collapsed : Visibility.Visible;
+            PairWindowsButton.IsEnabled = _ready && !isOpen && !isBusy;
             CloseWindowsPairingButton.Visibility = isOpen
                 ? Visibility.Visible
                 : Visibility.Collapsed;
@@ -417,6 +450,7 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
 
         private void OnPipeConnectionChanged(bool connected) => DispatcherQueue.TryEnqueue(() =>
         {
+            if (!_ready) return;
             if (connected && _isPairingWindowOpen)
             {
                 SetPairingControls(isOpen: true, isBusy: false);
@@ -432,26 +466,26 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
                 SetPairingControls(isOpen: false, isBusy: false);
             }
             NativeReceiverStatus.Text = connected
-                ? "Ready. Windows pairing is closed; every incoming transfer requires approval."
+                ? "Pairing closed · Opens for 2 minutes."
                 : "Not ready. Waiting for the authenticated local receiver service.";
         });
 
+        private void ManageDevices_Click(object sender, RoutedEventArgs e) => _mainWindow?.ManageDevices();
+
+        private bool _syncingDiscovery;
+        private void RefreshDiscovery()
+        {
+            _syncingDiscovery = true;
+            NearbyReceiverToggle.IsOn = AppSettingsService.NearbyDesktopDiscovery;
+            _syncingDiscovery = false;
+        }
+
         private async void NearbyReceiverToggle_Toggled(object sender, RoutedEventArgs e)
         {
-            if (!_isDashboardInitialized) return;
-            bool enabled = NearbyReceiverToggle.IsOn;
-            AppSettingsService.NearbyDesktopDiscovery = enabled;
-            if (_pipeClient?.IsConnected == true)
-            {
-                PipeCommandAcknowledgement result =
-                    await _pipeClient.SetDiscoveryEnabledAcknowledgedAsync(enabled);
-                if (!result.Success)
-                {
-                    NearbyReceiverToggle.IsOn = !enabled;
-                    AppSettingsService.NearbyDesktopDiscovery = !enabled;
-                    NativeReceiverStatus.Text = "Discovery setting was not applied: " + result.Error;
-                }
-            }
+            if (_syncingDiscovery || _mainWindow == null) return;
+            NearbyReceiverToggle.IsEnabled = false;
+            try { await _mainWindow.ChangeDiscoveryAsync(NearbyReceiverToggle.IsOn); }
+            finally { RefreshDiscovery(); NearbyReceiverToggle.IsEnabled = _ready; }
         }
 
         private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -460,10 +494,7 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
             RootLayout.Padding = useDesktopLayout
                 ? new Thickness(20, 20, 20, 24)
                 : new Thickness(16, 16, 16, 24);
-            NativeReceiverActions.Orientation = e.NewSize.Width < 640
-                ? Orientation.Vertical
-                : Orientation.Horizontal;
-
+            ConnectionMethodsGrid.RowSpacing = useDesktopLayout ? 0 : 14;
             ConnectionMethodsColumn1.Width = new GridLength(1, GridUnitType.Star);
             ConnectionMethodsColumn2.Width = useDesktopLayout
                 ? new GridLength(0.8, GridUnitType.Star)

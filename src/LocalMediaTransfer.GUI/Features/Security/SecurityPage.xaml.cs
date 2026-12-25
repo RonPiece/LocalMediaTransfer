@@ -1,7 +1,8 @@
 using System;
-using System.Collections.Specialized;
+using System.IO;
+using System.Linq;
+using LocalMediaTransfer.WindowsClient;
 using LocalMediaTransfer.GUI.AppServices;
-using LocalMediaTransfer.GUI.Models;
 using LocalMediaTransfer.GUI.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -10,7 +11,7 @@ using Microsoft.UI.Xaml.Navigation;
 namespace LocalMediaTransfer.GUI.Features.Security
 {
     /// <summary>
-    /// Security page for managing session tokens and viewing connection history.
+    /// Security page for managing session tokens and managing device trust.
     /// </summary>
     public sealed partial class SecurityPage : Page
     {
@@ -24,8 +25,13 @@ namespace LocalMediaTransfer.GUI.Features.Security
         {
             InitializeComponent();
             DataContext = ViewModel;
-            ConnectionHistory.ItemsSource = ViewModel.History;
+            ViewModel.PropertyChanged += (_, change) =>
+            {
+                if (change.PropertyName == nameof(ViewModel.TlsFingerprint)) TlsFingerprintDisplay.SetValueText("SHA-256 fingerprint", ViewModel.TlsFingerprint);
+                if (change.PropertyName == nameof(ViewModel.Token)) TokenDisplay.SetValueText("session token", ViewModel.Token);
+            };
             TrustedDevicesList.ItemsSource = ViewModel.TrustedDevices;
+            WindowsSenderList.ItemsSource = ViewModel.WindowsSenders;
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -35,14 +41,16 @@ namespace LocalMediaTransfer.GUI.Features.Security
             if (e.Parameter is MainWindow mainWindow)
             {
                 _mainWindow = mainWindow;
+                mainWindow.ReceiverChanged += RefreshIdentityActions;
+                RefreshIdentityActions();
                 _pipeClient = mainWindow.PipeClient;
                 ViewModel.ApplySecurityState(mainWindow);
-                ViewModel.RebuildConnectionHistory(mainWindow.NetworkLogs);
-                mainWindow.NetworkLogs.CollectionChanged += OnNetworkLogsChanged;
+                MaskCredentials();
                 _pipeClient.TrustedDevicesReceived += OnTrustedDevicesReceived;
-                ViewModel.RefreshTrustedDevices(_pipeClient);
+                _pipeClient.ConnectionChanged += TrustConnectionChanged;
+                RefreshPairings();
                 _isInitializing = true;
-                AutoApproveKnownToggle.IsOn = AppSettingsService.AutoApproveKnownDevices;
+                AskEveryTime.IsOn = !AppSettingsService.AutoApproveKnownDevices;
                 _isInitializing = false;
             }
         }
@@ -53,18 +61,89 @@ namespace LocalMediaTransfer.GUI.Features.Security
 
             if (_mainWindow != null)
             {
-                _mainWindow.NetworkLogs.CollectionChanged -= OnNetworkLogsChanged;
+                _mainWindow.ReceiverChanged -= RefreshIdentityActions;
+                MaskCredentials();
+                if (_pipeClient != null) _pipeClient.ConnectionChanged -= TrustConnectionChanged;
                 if (_pipeClient != null) _pipeClient.TrustedDevicesReceived -= OnTrustedDevicesReceived;
             }
         }
 
         private void OnTrustedDevicesReceived(System.Collections.Generic.IReadOnlyList<TrustedDeviceData> devices)
         {
-            DispatcherQueue.TryEnqueue(() => ViewModel.ReplaceTrustedDevices(devices));
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_pipeClient?.IsConnected != true) return;
+                ViewModel.ReplaceTrustedDevices(devices);
+                WindowsSenders.Visibility = ViewModel.WindowsSenders.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+                IncomingHint.Text = ViewModel.TrustedDevices.Count == 0 ? "No trusted phones." : "";
+                IncomingHint.Visibility = ViewModel.TrustedDevices.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            });
         }
 
-        private void RefreshDevices_Click(object sender, RoutedEventArgs e) =>
-            ViewModel.RefreshTrustedDevices(_pipeClient);
+        private void RefreshDevices_Click(object sender, RoutedEventArgs e) => RefreshPairings();
+
+        private void TrustConnectionChanged(bool connected) => DispatcherQueue.TryEnqueue(RefreshPairings);
+
+        private void RefreshPairings()
+        {
+            IncomingHint.Visibility = Visibility.Visible;
+            if (_pipeClient?.IsConnected == true)
+            {
+                IncomingHint.Text = "Loading trusted phones…";
+                ViewModel.RefreshTrustedDevices(_pipeClient);
+            }
+            else
+            {
+                ViewModel.ReplaceTrustedDevices([]);
+                WindowsSenders.Visibility = Visibility.Collapsed;
+                IncomingHint.Text = "Start this receiver to see trusted phones and Windows senders.";
+            }
+            try
+            {
+                var profile = ApplicationEnvironment.Current;
+                var store = new TrustedReceiverStore(Path.Combine(profile.DataRoot, "windows-client"), profile.Name);
+                var saved = store.Load().OrderByDescending(item => item.LastSeen)
+                    .Select(item => new TrustedDeviceData
+                    {
+                        DeviceId = item.ServerId, DeviceName = item.Name, LastIp = item.Address, ClientType = "windows"
+                    }).ToArray();
+                SavedList.ItemsSource = saved;
+                SavedHint.Text = saved.Length == 0 ? "No destinations saved. Pair a PC from Send." :
+                    "Outgoing · These are the destinations you can reconnect to from Send.";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NativeClientException)
+            {
+                SavedList.ItemsSource = null;
+                SavedHint.Text = "Could not read saved destinations. Open Send to review the saved pairing.";
+            }
+        }
+
+        private void CopyToken_Click(object sender, RoutedEventArgs e)
+        {
+            if (!string.IsNullOrWhiteSpace(ViewModel.Token)) ClipboardService.SetSensitiveText(ViewModel.Token);
+        }
+
+        private async void UnpairSaved_Click(object sender, RoutedEventArgs e)
+        {
+            if (_mainWindow == null || sender is not Button { DataContext: TrustedDeviceData device } ||
+                !TryBeginSecurityAction()) return;
+            try
+            {
+                var profile = ApplicationEnvironment.Current;
+                var store = new TrustedReceiverStore(Path.Combine(profile.DataRoot, "windows-client"), profile.Name);
+                var receiver = store.Load().FirstOrDefault(r => r.ServerId == device.DeviceId);
+                string? result = receiver == null ? null : await _mainWindow.UnpairAsync(store, receiver);
+                if (!IsLoaded) return;
+                RefreshPairings();
+                if (result != null) SavedHint.Text = result;
+            }
+            catch (Exception ex)
+            {
+                App.LogDiagnostic("Security", "Saved receiver removal failed.", ex);
+                SavedHint.Text = "Could not update saved receivers. Refresh to verify the pairing.";
+            }
+            finally { EndSecurityAction(); }
+        }
 
         private async void RevokeDevice_Click(object sender, RoutedEventArgs e)
         {
@@ -74,20 +153,30 @@ namespace LocalMediaTransfer.GUI.Features.Security
                 return;
             }
 
+            if (_mainWindow?.TransferBusy == true)
+            {
+                await DialogService.ShowMessageAsync(XamlRoot, "Transfer in progress", "Finish the transfer before unpairing a sender.");
+                return;
+            }
             if (!TryBeginSecurityAction()) return;
             try
             {
                 string deviceName = (button.DataContext as TrustedDeviceData)?.DeviceName ?? "this device";
                 if (!await DialogService.ConfirmAsync(
                     XamlRoot,
-                    "Revoke trusted device?",
+                    "Unpair trusted sender?",
                     $"{deviceName} will need to be approved again before it can transfer files.",
-                    "Revoke",
+                    "Unpair",
                     "Cancel"))
                 {
                     return;
                 }
 
+                if (_mainWindow?.TransferBusy == true)
+                {
+                    await DialogService.ShowMessageAsync(XamlRoot, "Pairing kept", "A transfer started. Try again when it finishes.");
+                    return;
+                }
                 PipeCommandAcknowledgement result =
                     await ViewModel.RevokeTrustedDeviceAsync(_pipeClient, deviceId);
                 if (!result.Success)
@@ -110,7 +199,7 @@ namespace LocalMediaTransfer.GUI.Features.Security
         {
             if (_pipeClient == null || _isInitializing) return;
             if (!TryBeginSecurityAction()) return;
-            bool requested = AutoApproveKnownToggle.IsOn;
+            bool requested = !AskEveryTime.IsOn;
             try
             {
                 PipeCommandAcknowledgement result =
@@ -118,7 +207,7 @@ namespace LocalMediaTransfer.GUI.Features.Security
                 if (result.Success) return;
 
                 _isInitializing = true;
-                AutoApproveKnownToggle.IsOn = !requested;
+                AskEveryTime.IsOn = requested;
                 _isInitializing = false;
                 await DialogService.ShowMessageAsync(
                     XamlRoot,
@@ -171,6 +260,19 @@ namespace LocalMediaTransfer.GUI.Features.Security
             }
         }
 
+        private void RefreshIdentityActions()
+        {
+            bool busy = _mainWindow?.TransferBusy == true;
+            ResetIdentityButton.IsEnabled = !_securityActionPending && !busy;
+            ResetHint.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void MaskCredentials()
+        {
+            TokenDisplay.SetValueText("session token", ViewModel.Token);
+            TlsFingerprintDisplay.SetValueText("SHA-256 fingerprint", ViewModel.TlsFingerprint);
+        }
+
         private void CopyFingerprint_Click(object sender, RoutedEventArgs e) =>
             ViewModel.CopyFingerprint();
 
@@ -194,8 +296,8 @@ namespace LocalMediaTransfer.GUI.Features.Security
             _securityActionPending = true;
             RegenerateTokenButton.IsEnabled = false;
             ResetIdentityButton.IsEnabled = false;
-            TrustedDevicesList.IsEnabled = false;
-            AutoApproveKnownToggle.IsEnabled = false;
+            SavedList.IsEnabled = TrustedDevicesList.IsEnabled = WindowsSenderList.IsEnabled = false;
+            AskEveryTime.IsEnabled = false;
             return true;
         }
 
@@ -203,42 +305,15 @@ namespace LocalMediaTransfer.GUI.Features.Security
         {
             _securityActionPending = false;
             RegenerateTokenButton.IsEnabled = true;
-            ResetIdentityButton.IsEnabled = true;
-            TrustedDevicesList.IsEnabled = true;
-            AutoApproveKnownToggle.IsEnabled = true;
-        }
-
-        private void OnNetworkLogsChanged(object? sender, NotifyCollectionChangedEventArgs e)
-        {
-            if (e.Action == NotifyCollectionChangedAction.Reset)
-            {
-                if (_mainWindow != null)
-                {
-                    ViewModel.RebuildConnectionHistory(_mainWindow.NetworkLogs);
-                }
-                return;
-            }
-
-            ViewModel.ApplyNetworkLogChange(e);
-        }
-
-        private void RootLayout_ActualThemeChanged(FrameworkElement sender, object args)
-        {
-            if (_mainWindow != null)
-            {
-                ViewModel.RebuildConnectionHistory(_mainWindow.NetworkLogs);
-            }
+            RefreshIdentityActions();
+            SavedList.IsEnabled = TrustedDevicesList.IsEnabled = WindowsSenderList.IsEnabled = true;
+            AskEveryTime.IsEnabled = true;
         }
 
         private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
         {
             bool useDesktopLayout = ResponsiveLayoutDecisions.UseDesktopPage(e.NewSize.Width);
             RootLayout.Padding = new Thickness(useDesktopLayout ? 24 : 16);
-            SecurityCardsColumn2.Width = useDesktopLayout
-                ? new GridLength(1.2, GridUnitType.Star)
-                : new GridLength(0);
-            Grid.SetRow(HistoryCard, useDesktopLayout ? 0 : 1);
-            Grid.SetColumn(HistoryCard, useDesktopLayout ? 1 : 0);
             IdentityActionsPanel.Orientation = useDesktopLayout
                 ? Orientation.Horizontal
                 : Orientation.Vertical;

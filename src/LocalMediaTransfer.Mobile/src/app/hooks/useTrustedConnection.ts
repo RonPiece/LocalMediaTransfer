@@ -4,16 +4,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { api } from '@/api/ApiClient';
-import { connectionStorageKeys } from '@/config/storageKeys';
+import { connectionStorageKeys, receiverCredentialKey } from '@/config/storageKeys';
 import { expectedServerEnvironment, nativeCapabilities } from '@/services/NativeCapabilities';
 import { ConnectionSecurityState, SavedConnection, ScreenState } from '../types';
-
-function isLegacyDeviceIdentity(value: unknown): value is { deviceId: string; credential: string } {
-  if (!value || typeof value !== 'object') return false;
-  const candidate = value as Record<string, unknown>;
-  return typeof candidate.deviceId === 'string' && candidate.deviceId.length > 0 &&
-    typeof candidate.credential === 'string' && candidate.credential.length > 0;
-}
 
 export function useTrustedConnection({
   setAppState,
@@ -34,30 +27,19 @@ export function useTrustedConnection({
   requestQrScan: () => void;
   resetConnectionAttempt: () => void;
 }) {
-  const getDeviceIdentity = React.useCallback(async () => {
-    const legacy = await AsyncStorage.getItem(connectionStorageKeys.deviceIdentity());
-    if (legacy) {
-      try {
-        const parsed: unknown = JSON.parse(legacy);
-        if (isLegacyDeviceIdentity(parsed)) {
-          await AsyncStorage.setItem(connectionStorageKeys.deviceId(), parsed.deviceId);
-          await SecureStore.setItemAsync(connectionStorageKeys.deviceCredential(), parsed.credential);
-          await AsyncStorage.removeItem(connectionStorageKeys.deviceIdentity());
-          return parsed;
-        }
-      } catch {
-        // Corrupt legacy state is discarded below and replaced with a new identity.
-      }
-      await AsyncStorage.removeItem(connectionStorageKeys.deviceIdentity()).catch(() => undefined);
-    }
+  const getDeviceIdentity = React.useCallback(async (receiver?: { serverId: string; certificateFingerprint: string }) => {
+    await AsyncStorage.removeItem(connectionStorageKeys.deviceIdentity());
+    await SecureStore.deleteItemAsync(connectionStorageKeys.deviceCredential());
     const existingId = await AsyncStorage.getItem(connectionStorageKeys.deviceId());
-    const existingCredential = await SecureStore.getItemAsync(connectionStorageKeys.deviceCredential());
-    if (existingId && existingCredential) return { deviceId: existingId, credential: existingCredential };
-    const randomHex = async (bytes: number) => Array.from(await Crypto.getRandomBytesAsync(bytes), value => value.toString(16).padStart(2, '0')).join('');
-    const identity = { deviceId: existingId || await randomHex(16), credential: await randomHex(32) };
-    await AsyncStorage.setItem(connectionStorageKeys.deviceId(), identity.deviceId);
-    await SecureStore.setItemAsync(connectionStorageKeys.deviceCredential(), identity.credential);
-    return identity;
+    const randomHex = async (bytes: number) => Array.from(await Crypto.getRandomBytesAsync(bytes),
+      value => value.toString(16).padStart(2, '0')).join('');
+    const deviceId = existingId || await randomHex(16);
+    if (!existingId) await AsyncStorage.setItem(connectionStorageKeys.deviceId(), deviceId);
+    const key = receiver ? await receiverCredentialKey(receiver) : null;
+    const existing = key ? await SecureStore.getItemAsync(key) : null;
+    const credential = existing || await randomHex(32);
+    if (key && !existing) await SecureStore.setItemAsync(key, credential);
+    return { deviceId, credential };
   }, []);
 
   const connectTrusted = React.useCallback(async (saved: SavedConnection, credential: string, silent: boolean): Promise<boolean> => {

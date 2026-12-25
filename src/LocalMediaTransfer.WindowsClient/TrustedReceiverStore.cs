@@ -32,7 +32,15 @@ public sealed class TrustedReceiverStore
                     File.ReadAllText(_path));
                 if (document is null || document.Version != 1 ||
                     !string.Equals(document.Environment, _environment,
-                        StringComparison.Ordinal))
+                        StringComparison.Ordinal) ||
+                    document.Receivers is null ||
+                    document.Receivers.Any(item => item is null ||
+                        string.IsNullOrWhiteSpace(item.ServerId) ||
+                        string.IsNullOrWhiteSpace(item.Name) ||
+                        string.IsNullOrWhiteSpace(item.Address) ||
+                        item.HttpsPort is < 1 or > 65535 ||
+                        string.IsNullOrWhiteSpace(item.CertificateFingerprint) ||
+                        string.IsNullOrWhiteSpace(item.ProtectedCredential)))
                     throw new CryptographicException("The trusted receiver store is invalid.");
 
                 return document.Receivers.Select(item => new TrustedReceiver(
@@ -42,11 +50,11 @@ public sealed class TrustedReceiverStore
                         Convert.FromBase64String(item.ProtectedCredential))),
                     item.LastSeen)).ToArray();
             }
-            catch (Exception exception) when (exception is JsonException or
-                IOException or FormatException or Win32Exception or CryptographicException)
+            catch (Exception exception) when (exception is JsonException or IOException or
+                UnauthorizedAccessException or FormatException or Win32Exception or CryptographicException)
             {
                 throw new NativeClientException("trust_store_corrupt",
-                    "Saved receiver trust could not be read. Forget the receiver and pair again.",
+                    "Saved receiver trust could not be read. Clear saved trust and pair again.",
                     false, exception);
             }
         }
@@ -152,7 +160,7 @@ public sealed class TrustedReceiverStore
     {
         public int Version { get; set; }
         public string Environment { get; set; } = "";
-        public List<StoredReceiver> Receivers { get; set; } = [];
+        public List<StoredReceiver>? Receivers { get; set; }
     }
 
     private sealed class StoredReceiver
@@ -203,21 +211,50 @@ public sealed class TrustedReceiverStore
 
 public sealed class ClientIdentityStore
 {
+    private static readonly object Gate = new();
     private readonly string _path;
     public ClientIdentityStore(string dataDirectory) =>
         _path = Path.Combine(dataDirectory, "windows-client-id.txt");
 
-    public string LoadOrCreate()
+    public string LoadOrCreate() => LoadOrCreate(replaceInvalid: false);
+
+    public string ResetInvalid() => LoadOrCreate(replaceInvalid: true);
+
+    private string LoadOrCreate(bool replaceInvalid)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        if (File.Exists(_path) && Guid.TryParse(File.ReadAllText(_path).Trim(), out Guid saved))
-            return saved.ToString("D");
-        string created = Guid.NewGuid().ToString("D");
-        string temporary = _path + ".tmp";
-        File.WriteAllText(temporary, created);
-        try { File.Move(temporary, _path); }
-        catch (IOException) when (File.Exists(_path)) { File.Delete(temporary); }
-        return Guid.TryParse(File.ReadAllText(_path).Trim(), out saved)
-            ? saved.ToString("D") : throw new IOException("Client identity is invalid.");
+        lock (Gate)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            bool exists = File.Exists(_path);
+            if (exists)
+            {
+                if (ReadIdentity() is { } saved) return saved;
+                if (!replaceInvalid) throw InvalidIdentity();
+            }
+
+            string created = Guid.NewGuid().ToString("D");
+            string temporary = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(temporary, created);
+                File.Move(temporary, _path, overwrite: exists);
+                return created;
+            }
+            catch (IOException) when (!exists && File.Exists(_path))
+            {
+                // Another process created its identity before our move.
+                return ReadIdentity() ?? throw InvalidIdentity();
+            }
+            finally
+            {
+                if (File.Exists(temporary)) File.Delete(temporary);
+            }
+        }
     }
+
+    private string? ReadIdentity() => Guid.TryParse(File.ReadAllText(_path), out Guid saved)
+        ? saved.ToString("D") : null;
+
+    private static NativeClientException InvalidIdentity() => new("client_identity_corrupt",
+        "This computer's saved sender identity is damaged. Reset it to pair with receivers again.");
 }

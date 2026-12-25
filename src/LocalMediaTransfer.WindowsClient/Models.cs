@@ -61,7 +61,9 @@ public sealed record TransferFileResult(
     string Name,
     TransferFileState State,
     string? SavedName = null,
-    string? ErrorCode = null);
+    string? ErrorCode = null, FileTransferStats? Stats = null);
+
+public sealed record FileTransferStats(long AcknowledgedBytes, int Chunks, int Retries, long ElapsedMs, int? LastHttpStatus);
 
 public sealed record NativeTransferProgress(
     long AcknowledgedBytes,
@@ -69,14 +71,15 @@ public sealed record NativeTransferProgress(
     int TerminalFiles,
     int TotalFiles,
     double CurrentMBps,
-    TransferFileResult? File);
+    TransferFileResult? File, long ElapsedMs = 0, bool Checking = false);
 
 public sealed record NativeTransferSummary(
     IReadOnlyList<TransferFileResult> Files,
     long AcknowledgedBytes,
     double AverageMBps,
     double PeakMBps,
-    bool Cancelled);
+    bool Cancelled, long ElapsedMs = 0, string RequestId = "", int ChunkBytes = 0, int ParallelFiles = 0,
+    long ApprovalMs = 0, long CheckMs = 0, long? PlannedBytes = null);
 
 public sealed class NativeClientException : Exception
 {

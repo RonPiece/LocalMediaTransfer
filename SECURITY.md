@@ -58,6 +58,10 @@ and maintainer availability.
   reopening can resume; server restart, receiver-token rotation, expiry, or
   clearing site data ends it. Legacy query-token links are accepted only for
   compatibility and are scrubbed immediately.
+- Receiver-wide history reads and deletion require the local Windows control pipe.
+  Remote clients may submit summaries of their transfers.
+- Each iPhone pairing uses a receiver-specific credential and Windows binds
+  the approval dialog to an immutable, expiring request.
 - Automatically allowing previously approved devices defaults off. Enabling it
   remains an explicit persisted choice.
 

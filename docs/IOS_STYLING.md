@@ -3,8 +3,8 @@
 ## Responsibility map
 
 - `src/LocalMediaTransfer.Mobile/src/theme/tokens.json`: paired Light/Dark semantic
-  colors. Existing Light values are retained, except that redundant connection
-  colors have been removed in favor of `success` and feature-selected tones.
+  colors for the current mobile palette. Connection status uses semantic tones
+  rather than dedicated connected/disconnected color tokens.
 - `src/theme/index.ts`: effective appearance, active palette, reduced motion and
   Reduce Transparency subscriptions. `src/theme/ThemeProvider.tsx` owns the saved
   System/Light/Dark preference, synchronizes React Native Appearance and
@@ -39,6 +39,11 @@ classes; recipes resolve state-dependent native colors.
 
 ## State precedence
 
+`components/ui/BackButton.tsx` owns the chevron, label, touch target, disabled
+state and press feedback for navigation Back controls. `AppHeader`, transfer
+affected-file details and Android media review share it. Header titles and
+optional subtitles grow with text size instead of using a fixed-height bar.
+
 Disabled overrides pressed. Selection persists independently of a press. Busy
 state remains feature-owned: callers decide availability, labels and progress.
 
@@ -59,7 +64,10 @@ chooses a tone; it does not construct alpha-based status backgrounds.
 
 `components/ui/controls.tsx` renders a continuous elevated tray with a quiet
 border. `SegmentedControl` uses the `segmentAppearance` recipe for selected,
-pressed and disabled colors; disabled overrides the other states. History
+pressed and disabled colors; disabled overrides the other states. Selected
+options use solid primary fill and on-primary text so their state stays distinct
+from the tray in Light and Dark. The animated indicator uses the same recipe as
+the initial, unmeasured selection. History
 uses four equal-width pills: All, Completed, Skipped and Failed. Failed
 includes sessions with failed files, including mixed outcomes, and fatal status.
 Cancellation without failures remains in All. Skipped includes every session
@@ -115,8 +123,8 @@ explicit style colors, so the three status/address/action regions remain distinc
 accent outline and at least 44-point height; details uses a 48-point full-width
 primary fill. Clipboard behavior still copies only the public address.
 
-`DiagnosticExportButton` is shared by Settings and the legacy dashboard settings
-modal. Report dates/status text and export-all labels sit in ordinary Views;
+`DiagnosticExportButton` is used in Settings. Report dates/status text and
+export-all labels sit in ordinary Views;
 only the 44-by-44 share icon button triggers export. Export-all is unavailable
 until reports have loaded and at least one is present. The loading/error/retry
 behavior and export handlers are unchanged.
@@ -160,8 +168,8 @@ The store retains up to 200 problem-file associations (skipped or failed) for
 30 days, with at most three pending capture jobs. It prunes at app launch,
 capture and clear; expiry hides records even before cleanup. Images use separate
 private AsyncStorage keys. Only keys in this store's namespace are removed.
-Clearing receiver history invalidates queued capture and clears that receiver's
-local previews after successful remote deletion.
+Clearing this phone’s results invalidates queued capture and clears local previews
+for the current receiver.
 
 `PhotoThumbnailService.swift` captures local-only 160 × 160 JPEGs in batches of
 at most 20, on a dedicated serial utility queue. Each request is limited to

@@ -19,7 +19,7 @@ in [Shared Transfer Behavior](SHARED_TRANSFER_BEHAVIOR.md).
   completed summary remains on Transfers until Done or another tab clears the
   finished session.
 - Home owns receiver/security status, the primary Choose Media action,
-  and at most two tappable receiver-history rows. It does not duplicate a
+  and at most two tappable rows from this phone’s current connection. It does not duplicate a
   readiness card because selection and transfer occur in protected flows.
   History and Settings are dedicated screens rather than dashboard modals.
 - Appearance follows the operating-system light/dark setting. Semantic
@@ -27,14 +27,17 @@ in [Shared Transfer Behavior](SHARED_TRANSFER_BEHAVIOR.md).
   must remain readable in both palettes.
 - Main-screen changes use a brief fade and five-point lift. Button presses use
   immediate opacity feedback, with light haptics on the key Connect actions.
-  When the operating system's Reduce Motion setting is enabled, screen changes
-  become fade-only and capsule press scaling is removed.
+  When the operating system's Reduce Motion setting is enabled, screen and
+  completion transitions become immediate and capsule press scaling is removed.
 
 ## Connection
 
 - Show disconnected, connecting, connected, approval-pending, and
   authentication-expired states distinctly.
 - QR scan is the primary first-pairing action. Manual address entry remains
+  available.
+- Manual HTTPS pairing enables Connect only after a complete SHA-256
+  fingerprint and session token are entered. Expo Go's manual HTTP path stays
   available.
 - Connect presents QR, pairing approval, nearby receivers, manual address, the
   one saved trusted receiver, and Secure & Private information in that order.
@@ -56,6 +59,16 @@ in [Shared Transfer Behavior](SHARED_TRANSFER_BEHAVIOR.md).
   available, while pinned HTTPS and native transfer require the installed app.
 - Authentication expiry tells the user to scan the current Windows QR again; it
   is not presented as a retryable network timeout.
+- Active trusted and nearby receiver rows retain normal contrast, show Connected
+  and open the shared Connection details screen. Public URL origin matching
+  (scheme, host and effective port) identifies the active receiver; names and
+  saved trust alone do not establish identity or certificate verification.
+- Other receiver rows show Disconnect to connect without a chevron while a
+  connection is active. Conflicting actions remain unavailable during pairing.
+- Home and receiver rows share read-only details: name, public address and copy,
+  health, protocol, certificate verification, TLS when available, and saved trust.
+  Details close on disconnect or receiver change. Opening details causes no
+  network request. TEST UI Preview is entered only from Settings.
 
 ## Selection
 
@@ -84,7 +97,8 @@ The iPhone owns:
 `Prepare first` is the default for selections of at most 250 items. Larger
 installed-app selections automatically use bounded `Transfer while preparing`
 to avoid retaining an unbounded amount of temporary PhotoKit output. The
-transfer screen discloses this safety adjustment. The setting explains the
+transfer screen discloses this storage-saving adjustment with optional details.
+The setting explains the
 tradeoff:
 
 - Off: preparation completes before upload, providing stable totals and ETA.
@@ -116,8 +130,8 @@ and terminal files remain separate monotonic metrics.
 - Duplicate windows keep the preparation title stable while its status changes
   among `Finding possible matches`, `Checking file contents`, or `Verifying
   matches on Windows`.
-- When preparation and preflight complete, reset the ring for the file-transfer
-  phase so it cannot display 100% while files are still uploading.
+- Preparation and transfer have separate inline bars; completing preparation
+  never represents transfer completion.
 - Honor prepare-first through one 250-item preparation window. Above that bound,
   switch visibly to streaming and release prepared temporary files continuously.
 
@@ -143,23 +157,31 @@ and terminal files remain separate monotonic metrics.
 
 ### Progress
 
-- Before overlapping upload begins, the preparation ring represents analyzed
-  Photos assets divided by selected Photos assets. During overlap, the two
-  compact phase rows carry preparation and transfer separately.
-- After authoritative expansion, the ring resets for the transfer phase and
-  represents terminal files divided by expanded transfer entries. Its label and
-  unit change with the denominator, so the reset is explicit rather than a false
-  100% completion signal. Skips and failures advance transfer progress.
+- There is no large progress ring. The two compact phase rows carry preparation
+  and transfer separately, with their icons aligned to the headings. Optional
+  transfer explanations expand beneath the rows.
+- The preparation bar represents analyzed Photos assets divided by selected
+  Photos assets. After authoritative expansion the transfer bar represents
+  terminal files divided by expanded transfer entries. While upload overlaps
+  preparation, show completed-file counts and activity without a guessed final
+  percentage. Skips and failures advance transfer progress.
 - The file denominator grows monotonically as additional PhotoKit components
   are discovered and can never display below the terminal-file count. When the
   additional-components setting is active, a short note explains that the total
   may grow during preparation.
-- The subtitle keeps `terminal / selected` readable at normal text size and
-  places the `files` or `assets` unit on its own line instead of shrinking the
-  complete string to fit.
+- Remaining media/files, acknowledged transferred bytes, and current speed use
+  three equal columns with vertical separators. Narrow cards or enlarged text
+  use individually divided full-width rows. Time has its own separated row.
+- The tab-lock explanation is a quiet neutral line: `Other tabs unlock when this
+  transfer ends`. Disabled tab roles and labels retain the accessible reason.
 - Skips and failures advance file-transfer progress.
 - Media left and files left use their own denominators.
 - Current speed remains separate from ETA.
+- Error reason groups and full affected-file explanations use solid content
+  cards and primary text in both themes. Nested affected-file navigation uses
+  the shared chevron Back control. A results sheet has no per-file retry action
+  and must not suggest that one exists. Sending an item again requires a new
+  selection/transfer after addressing its reported issue.
 - ETA must not appear before final planned bytes are known; elapsed time is used
   instead. Once totals are final, ETA may temporarily say `Calculating...` while
   the smoothed rate warms up or becomes stale.
@@ -172,10 +194,10 @@ and terminal files remain separate monotonic metrics.
   states. No per-file percentage is shown without item-level acknowledged
   bytes.
 
-## Receiver history
+## Results on this iPhone
 
-- History is receiver-hosted, refreshes on tab focus and post-transfer, and is
-  cleared immediately from presentation on disconnect.
+- The iPhone shows up to 120 of its own submitted transfer results in memory.
+  Disconnecting, changing receiver credentials, or restarting the app clears these results.
 - Aggregates cover only returned recent sessions: sessions, uploaded files,
   duplicates skipped, and uploaded bytes.
 - Filters are All, Completed, Skipped, and Needs Attention. Mixed, fatal, and
@@ -193,8 +215,7 @@ and terminal files remain separate monotonic metrics.
   For receiver records created before explicit completion status existed, an
   expanded-file total greater than all terminal outcomes is presented as
   Canceled instead of Completed.
-- Clear All is confirmed and explicitly deletes history from the connected
-  receiver.
+- Clear All confirms before clearing the results and associated previews on this phone.
 
 ## Error presentation
 
