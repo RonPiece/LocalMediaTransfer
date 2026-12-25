@@ -5,23 +5,34 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Background="{ThemeResource LmtPage}"
     SizeChanged="Page_SizeChanged">
+    <Page.Resources>
+        <DataTemplate x:Key="ReceiverRow">
+            <Border Style="{StaticResource LmtRow}" ui:RowFeedback.Enabled="True">
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Border Style="{StaticResource LmtBadge}" Padding="11">
+                    <FontIcon Glyph="&#xE7F8;" Foreground="{ThemeResource LmtAccent}"/>
+                </Border>
+                <StackPanel Grid.Column="1" Spacing="2">
+                    <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding Details}" TextWrapping="Wrap"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                </StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                    <Button Content="{Binding Action}" Click="Connect_Click" Style="{StaticResource LmtPrimary}"/>
+                    <Button Content="Unpair" Click="Forget_Click" Visibility="{Binding CanUnpair}"/>
+                </StackPanel>
+            </Grid>
+            </Border>
+        </DataTemplate>
+    </Page.Resources>
     <Grid>
         <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <ScrollViewer x:Name="Scroller" HorizontalScrollBarVisibility="Disabled">
         <StackPanel x:Name="RootPanel" Padding="16,16,16,24" Spacing="16">
             <Grid>
                 <TextBlock Text="Send" Style="{StaticResource LmtHeading}"/>
-                <StackPanel HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal" Spacing="6">
-                    <Border x:Name="ReceiverStep" Style="{StaticResource LmtBadge}">
-                        <TextBlock Text="1  Receiver" FontWeight="SemiBold" FontSize="13"/>
-                    </Border>
-                    <Border x:Name="FilesStep" Style="{StaticResource LmtBadge}">
-                        <TextBlock Text="2  Files" FontWeight="SemiBold" FontSize="13"/>
-                    </Border>
-                    <Border x:Name="TransferStep" Style="{StaticResource LmtBadge}">
-                        <TextBlock Text="3  Transfer" FontWeight="SemiBold" FontSize="13"/>
-                    </Border>
-                </StackPanel>
+                <ui:SegmentStrip x:Name="Steps" HorizontalAlignment="Right" Width="338" AutomationProperties.Name="Send progress"/>
             </Grid>
             <InfoBar x:Name="StatusBar" AutomationProperties.LiveSetting="Polite" IsOpen="True" Severity="Informational"
                      Title="Ready to find a receiver"
@@ -39,34 +50,33 @@
                                 AutomationProperties.Name="Scan for nearby Windows receivers" />
                         <Button x:Name="ManualAddressButton" Content="Enter address manually" Click="ManualAddress_Click"
                                 AutomationProperties.Name="Enter receiver IPv4 address manually" />
-                        <Button x:Name="ForgetButton" Content="Forget" Click="Forget_Click"
+                        <Button x:Name="ForgetButton" Visibility="Collapsed" Content="Clear corrupt saved trust" Click="Forget_Click"
                                 IsEnabled="False" />
                     </StackPanel>
-                    <ListView x:Name="ReceiverList" SelectionChanged="ReceiverList_SelectionChanged"
-                              SelectionMode="Single" MaxHeight="250"
-                              AutomationProperties.Name="Available and remembered receivers">
-                        <ListView.ItemTemplate>
-                            <DataTemplate>
-                                <Grid ColumnSpacing="12" Padding="4">
-                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                    <Border Style="{StaticResource LmtBadge}" Padding="11">
-                                        <FontIcon Glyph="&#xE7F8;" Foreground="{ThemeResource LmtAccent}"/>
-                                    </Border>
-                                    <StackPanel Grid.Column="1" Spacing="2">
-                                        <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap" FontWeight="SemiBold"/>
-                                        <TextBlock Text="{Binding Details}" TextWrapping="Wrap"
-                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                    </StackPanel>
-                                </Grid>
-                            </DataTemplate>
-                        </ListView.ItemTemplate>
-                    </ListView>
-                    <Button x:Name="ConnectButton" Style="{StaticResource LmtPrimary}" Content="Pair computer" Click="Connect_Click"
-                            IsEnabled="False" HorizontalAlignment="Left" />
+                    <TextBlock Text="Saved receivers" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="NoSaved" Text="No saved receivers." Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <ListView x:Name="ReceiverList" SelectionMode="None" MaxHeight="240" ItemTemplate="{StaticResource ReceiverRow}"
+                              ItemContainerStyle="{StaticResource LmtListItem}" AutomationProperties.Name="Saved receivers"/>
+                    <Border Height="1" Background="{ThemeResource LmtStroke}"/>
+                    <TextBlock Text="Nearby computers" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="NoNearby" Text="Scan or enter an address to find a new PC." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <ListView x:Name="NearbyList" SelectionMode="None" MaxHeight="240" ItemTemplate="{StaticResource ReceiverRow}"
+                              ItemContainerStyle="{StaticResource LmtListItem}" AutomationProperties.Name="Nearby computers"/>
                 </StackPanel>
             </Border>
 
-            <Border x:Name="DestinationCard" Style="{StaticResource LmtCardBorderStyle}" Padding="16" Visibility="Collapsed">
+            <Border x:Name="HelpCard" Style="{StaticResource LmtCardBorderStyle}" Padding="16">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <Border Style="{StaticResource LmtBadge}" Padding="10"><SymbolIcon Symbol="ProtectedDocument" Foreground="{ThemeResource LmtAccent}"/></Border>
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Text="Pairing a new computer" FontWeight="SemiBold"/>
+                        <TextBlock Text="On the other PC, open Receive and select Open pairing." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
+                    <Button Grid.Column="2" Content="Manage devices" Click="ManageDevices_Click"/>
+                </Grid>
+            </Border>
+            <Border x:Name="DestinationCard" ui:RowFeedback.Enabled="True" Style="{StaticResource LmtCardBorderStyle}" Padding="16" Visibility="Collapsed">
                 <Grid ColumnSpacing="14">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/>
@@ -78,7 +88,7 @@
                         <TextBlock x:Name="DestinationName" FontSize="16" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                         <TextBlock x:Name="DestinationAddress" Foreground="{ThemeResource LmtSuccess}" FontSize="13" TextWrapping="Wrap"/>
                     </StackPanel>
-                    <Button Grid.Column="2" x:Name="ChangeButton" Content="Change receiver" Click="ChangeReceiver_Click"/>
+                    <Button Grid.Column="2" x:Name="ChangeButton" Style="{StaticResource LmtPrimary}" Content="Change receiver" Click="ChangeReceiver_Click"/>
                 </Grid>
             </Border>
 
@@ -90,7 +100,7 @@
                         <TextBlock Text="Selected files" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         <StackPanel x:Name="FileActions" Grid.Column="1" Orientation="Horizontal" Spacing="8">
                             <Button x:Name="ClearFilesButton" Content="Clear all" Click="ClearFiles_Click" IsEnabled="False"/>
-                            <Button x:Name="ChooseFilesButton" Content="Add files" Click="ChooseFiles_Click"
+                            <Button x:Name="ChooseFilesButton" Style="{StaticResource LmtPrimary}" Content="Add files" Click="ChooseFiles_Click"
                                     IsEnabled="False" AutomationProperties.Name="Choose files to send"/>
                         </StackPanel>
                     </Grid>
@@ -114,7 +124,7 @@
                             </ListView.ItemContainerStyle>
                             <ListView.ItemTemplate>
                                 <DataTemplate>
-                                    <Border BorderBrush="{ThemeResource LmtStroke}" BorderThickness="0,0,0,1" Padding="8">
+                                    <Border Style="{StaticResource LmtRow}" ui:RowFeedback.Enabled="True">
                                         <Grid ColumnSpacing="12">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto"/>
@@ -130,13 +140,9 @@
                                                 </StackPanel>
                                             </StackPanel>
                                             <Button Grid.Column="2" Content="Remove" CornerRadius="6"
-                                                    PointerEntered="Remove_Entered" PointerExited="Remove_Exited" Tag="{Binding FileId}"
+                                                    Tag="{Binding FileId}"
                                                     Click="RemoveFile_Click"
                                                     AutomationProperties.Name="Remove selected file">
-                                                <Button.Resources>
-                                                    <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#ADE1EE"/>
-                                                    <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#10364A"/>
-                                                </Button.Resources>
                                             </Button>
                                         </Grid>
                                     </Border>
@@ -146,8 +152,12 @@
                     </Border>
                     <Grid ColumnSpacing="10">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                        <CheckBox x:Name="SkipDuplicatesCheckBox" Content="Skip exact duplicates" IsChecked="True"
-                                  ToolTipService.ToolTip="Compare file contents. Different files with the same name follow the receiver’s settings."/>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <ToggleSwitch x:Name="SkipDuplicatesSwitch" MinWidth="0" IsOn="True" OnContent="" OffContent=""
+                                          AutomationProperties.Name="Skip exact duplicates"
+                                          ToolTipService.ToolTip="Compare file contents. Different files with the same name follow the receiver’s settings."/>
+                            <TextBlock Text="Skip exact duplicates" VerticalAlignment="Center"/>
+                        </StackPanel>
                         <TextBlock Grid.Column="1" x:Name="SelectionSummary" Text="No files selected" TextWrapping="Wrap"
                                    HorizontalAlignment="Right" VerticalAlignment="Center" FontWeight="SemiBold"/>
                     </Grid>

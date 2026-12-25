@@ -5,6 +5,30 @@
 
     <ResourceDictionary.ThemeDictionaries>
             <ResourceDictionary x:Key="Light">
+                <SolidColorBrush x:Key="AccentButtonBackground" Color="#00615E"/>
+                <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#087B73"/>
+                <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#004B49"/>
+                <SolidColorBrush x:Key="AccentButtonForeground" Color="#FFFFFF"/>
+                <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#FFFFFF"/>
+                <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#FFFFFF"/>
+                <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#138653"/>
+                <SolidColorBrush x:Key="ToggleSwitchFillOff" Color="#778492"/>
+                <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FFFFFF"/>
+                <SolidColorBrush x:Key="ToggleSwitchKnobFillOff" Color="#FFFFFF"/>
+                <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="Transparent"/>
+                <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="Transparent"/>
+                <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#107749"/>
+                <SolidColorBrush x:Key="ToggleSwitchFillOffPointerOver" Color="#647180"/>
+                <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#FFFFFF"/>
+                <SolidColorBrush x:Key="ToggleSwitchKnobFillOffPointerOver" Color="#FFFFFF"/>
+                <SolidColorBrush x:Key="ToggleSwitchStrokeOffPointerOver" Color="Transparent"/>
+                <SolidColorBrush x:Key="ToggleSwitchStrokeOnPointerOver" Color="Transparent"/>
+                <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#0D6940"/>
+                <SolidColorBrush x:Key="ToggleSwitchFillOffPressed" Color="#525D69"/>
+                <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#FFFFFF"/>
+                <SolidColorBrush x:Key="ToggleSwitchKnobFillOffPressed" Color="#FFFFFF"/>
+                <SolidColorBrush x:Key="ToggleSwitchStrokeOffPressed" Color="Transparent"/>
+                <SolidColorBrush x:Key="ToggleSwitchStrokeOnPressed" Color="Transparent"/>
                 <SolidColorBrush x:Key="LmtShell" Color="#F4F6F9" />
                 <SolidColorBrush x:Key="LmtPage" Color="#F8F9FB" />
                 <SolidColorBrush x:Key="LmtCard" Color="#FFFFFF" />
@@ -15,6 +39,30 @@
                 <SolidColorBrush x:Key="LmtSuccessTint" Color="#E6F6EF" />
             </ResourceDictionary>
             <ResourceDictionary x:Key="Default">
+                <SolidColorBrush x:Key="AccentButtonBackground" Color="#79E2D1"/>
+                <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#97EFE0"/>
+                <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#53C9B7"/>
+                <SolidColorBrush x:Key="AccentButtonForeground" Color="#073432"/>
+                <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#073432"/>
+                <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#073432"/>
+                <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#138653"/>
+                <SolidColorBrush x:Key="ToggleSwitchFillOff" Color="#778492"/>
+                <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#FFFFFF"/>
+                <SolidColorBrush x:Key="ToggleSwitchKnobFillOff" Color="#FFFFFF"/>
+                <SolidColorBrush x:Key="ToggleSwitchStrokeOff" Color="Transparent"/>
+                <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="Transparent"/>
+                <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#107749"/>
+                <SolidColorBrush x:Key="ToggleSwitchFillOffPointerOver" Color="#647180"/>
+                <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#FFFFFF"/>
+                <SolidColorBrush x:Key="ToggleSwitchKnobFillOffPointerOver" Color="#FFFFFF"/>
+                <SolidColorBrush x:Key="ToggleSwitchStrokeOffPointerOver" Color="Transparent"/>
+                <SolidColorBrush x:Key="ToggleSwitchStrokeOnPointerOver" Color="Transparent"/>
+                <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#0D6940"/>
+                <SolidColorBrush x:Key="ToggleSwitchFillOffPressed" Color="#525D69"/>
+                <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#FFFFFF"/>
+                <SolidColorBrush x:Key="ToggleSwitchKnobFillOffPressed" Color="#FFFFFF"/>
+                <SolidColorBrush x:Key="ToggleSwitchStrokeOffPressed" Color="Transparent"/>
+                <SolidColorBrush x:Key="ToggleSwitchStrokeOnPressed" Color="Transparent"/>
                 <SolidColorBrush x:Key="LmtShell" Color="#171D24" />
                 <SolidColorBrush x:Key="LmtPage" Color="#1C232C" />
                 <SolidColorBrush x:Key="LmtCard" Color="#252E38" />
@@ -25,6 +73,15 @@
                 <SolidColorBrush x:Key="LmtSuccessTint" Color="#153D31" />
             </ResourceDictionary>
             <ResourceDictionary x:Key="HighContrast">
+                <SolidColorBrush x:Key="AccentButtonBackground" Color="{ThemeResource SystemColorHighlightColor}"/>
+                <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="{ThemeResource SystemColorHighlightColor}"/>
+                <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="{ThemeResource SystemColorHighlightColor}"/>
+                <SolidColorBrush x:Key="AccentButtonForeground" Color="{ThemeResource SystemColorHighlightTextColor}"/>
+                <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="{ThemeResource SystemColorHighlightTextColor}"/>
+                <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="{ThemeResource SystemColorHighlightTextColor}"/>
+                <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="{ThemeResource SystemColorHighlightColor}"/>
+                <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="{ThemeResource SystemColorHighlightColor}"/>
+                <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="{ThemeResource SystemColorHighlightColor}"/>
                 <SolidColorBrush x:Key="LmtShell" Color="{ThemeResource SystemColorWindowColor}" />
                 <SolidColorBrush x:Key="LmtPage" Color="{ThemeResource SystemColorWindowColor}" />
                 <SolidColorBrush x:Key="LmtCard" Color="{ThemeResource SystemColorWindowColor}" />
@@ -45,6 +102,24 @@
         <Setter Property="CornerRadius" Value="8"/>
         <Setter Property="Padding" Value="10,5"/>
         <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+        <Setter Property="CornerRadius" Value="7"/>
+        <Setter Property="MinHeight" Value="34"/>
+        <Setter Property="Padding" Value="12,6"/>
+    </Style>
+    <Style x:Key="LmtRow" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource LmtCard}"/>
+        <Setter Property="BorderBrush" Value="{ThemeResource LmtStroke}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Padding" Value="10"/>
+        <Setter Property="Margin" Value="0,3"/>
+        <Setter Property="CornerRadius" Value="10"/>
+    </Style>
+    <Style x:Key="LmtListItem" TargetType="ListViewItem">
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Margin" Value="0"/>
     </Style>
     <Style x:Key="LmtReceiverAction" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
         <Setter Property="HorizontalAlignment" Value="Stretch"/>

@@ -9,7 +9,8 @@
 
     <Page.Resources>
         <DataTemplate x:Key="TrustedSenderTemplate">
-            <Grid Padding="8" ColumnSpacing="12">
+            <Border Style="{StaticResource LmtRow}" ui:RowFeedback.Enabled="True">
+            <Grid ColumnSpacing="12">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
                 <Border Style="{StaticResource LmtBadge}">
                     <Image Width="28" Height="28" Source="{Binding DeviceIcon}" AutomationProperties.Name="{Binding DeviceTypeText}"/>
@@ -21,8 +22,9 @@
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <TextBlock Text="{Binding LastSeenText}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
-                <Button Grid.Column="2" Content="Revoke" Tag="{Binding DeviceId}" Click="RevokeDevice_Click" />
+                <Button Grid.Column="2" Content="Unpair" Tag="{Binding DeviceId}" Click="RevokeDevice_Click" />
             </Grid>
+            </Border>
         </DataTemplate>
     </Page.Resources>
     <ScrollViewer x:Name="PageScrollViewer"
@@ -60,32 +62,37 @@
                         <Button Grid.Column="1" Content="Refresh" Click="RefreshDevices_Click" />
                     </Grid>
                     <TextBlock x:Name="IncomingHint" Text="Loading trusted senders…" TextWrapping="Wrap"/>
-                    <ListView x:Name="TrustedDevicesList" MaxHeight="224" SelectionMode="None" ItemTemplate="{StaticResource TrustedSenderTemplate}"/>
-                    <ToggleSwitch x:Name="AutoApproveKnownToggle"
-                                  Header="When a trusted phone reconnects"
-                                  OffContent="Ask every time" OnContent="Reconnect automatically"
-                                  Toggled="AutoApproveKnown_Toggled" />
+                    <ListView x:Name="TrustedDevicesList" ItemContainerStyle="{StaticResource LmtListItem}" MaxHeight="224" SelectionMode="None" ItemTemplate="{StaticResource TrustedSenderTemplate}"/>
+                    <Grid>
+                        <TextBlock Text="Ask every time a phone reconnects" VerticalAlignment="Center" Margin="0,0,70,0" TextWrapping="Wrap"/>
+                        <ToggleSwitch x:Name="AskEveryTime" HorizontalAlignment="Right" MinWidth="0" OnContent="" OffContent=""
+                                      AutomationProperties.Name="Ask every time a phone reconnects" Toggled="AutoApproveKnown_Toggled"/>
+                    </Grid>
                     <StackPanel x:Name="WindowsSenders" Visibility="Collapsed" Spacing="8">
                         <Border Height="1" Background="{ThemeResource LmtStroke}"/>
                         <TextBlock Text="Trusted Windows senders" FontSize="16" FontWeight="SemiBold"/>
-                        <TextBlock Text="Every incoming Windows transfer needs approval." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        <ListView x:Name="WindowsSenderList" MaxHeight="224" SelectionMode="None" ItemTemplate="{StaticResource TrustedSenderTemplate}"/>
+                        <TextBlock Text="Incoming · These PCs can reconnect. You approve each transfer." TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <ListView x:Name="WindowsSenderList" ItemContainerStyle="{StaticResource LmtListItem}" MaxHeight="224" SelectionMode="None" ItemTemplate="{StaticResource TrustedSenderTemplate}"/>
                     </StackPanel>
                     <Border Height="1" Background="{ThemeResource LmtStroke}"/>
                     <TextBlock Text="Saved Windows receivers" FontSize="16" FontWeight="SemiBold"/>
                     <TextBlock x:Name="SavedHint" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                    <ListView x:Name="SavedList" MaxHeight="224" SelectionMode="None">
+                    <ListView x:Name="SavedList" ItemContainerStyle="{StaticResource LmtListItem}" MaxHeight="224" SelectionMode="None">
                         <ListView.ItemTemplate>
                             <DataTemplate>
-                                <StackPanel Padding="8" Orientation="Horizontal" Spacing="12">
-                                    <Border Style="{StaticResource LmtBadge}">
-                                        <Image Width="28" Height="28" Source="{Binding DeviceIcon}" AutomationProperties.Name="{Binding DeviceTypeText}"/>
-                                    </Border>
-                                    <StackPanel>
-                                        <TextBlock Text="{Binding DeviceName}" FontWeight="SemiBold"/>
-                                        <TextBlock Text="{Binding LastIp}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                                    </StackPanel>
-                                </StackPanel>
+                                <Border Style="{StaticResource LmtRow}" ui:RowFeedback.Enabled="True">
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <Border Style="{StaticResource LmtBadge}">
+                                            <Image Width="28" Height="28" Source="{Binding DeviceIcon}" AutomationProperties.Name="{Binding DeviceTypeText}"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1">
+                                            <TextBlock Text="{Binding DeviceName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding LastIp}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        </StackPanel>
+                                        <Button Grid.Column="2" Content="Unpair" Click="UnpairSaved_Click"/>
+                                    </Grid>
+                                </Border>
                             </DataTemplate>
                         </ListView.ItemTemplate>
                     </ListView>
@@ -103,7 +110,11 @@
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                TextWrapping="WrapWholeWords" />
 
-                    <ui:MaskedValue x:Name="TokenDisplay"/>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <ui:MaskedValue x:Name="TokenDisplay"/>
+                        <Button Grid.Column="1" Content="Copy" AutomationProperties.Name="Copy session token" Click="CopyToken_Click"/>
+                    </Grid>
 
                     <StackPanel x:Name="TokenActionsPanel" Orientation="Vertical" Spacing="8">
                         <Button x:Name="RegenerateTokenButton"
@@ -127,11 +138,14 @@
                     <TextBlock Text="Native mobile and Windows apps pin this certificate fingerprint. Resetting it revokes every trusted device and requires pairing again."
                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                     <TextBlock Text="SHA-256 fingerprint" FontSize="12" />
-                    <ui:MaskedValue x:Name="TlsFingerprintDisplay"/>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <ui:MaskedValue x:Name="TlsFingerprintDisplay"/>
+                        <Button Grid.Column="1" Content="Copy" AutomationProperties.Name="Copy fingerprint" Click="CopyFingerprint_Click"/>
+                    </Grid>
                     <TextBlock x:Name="TlsPortsDisplay" Text="{Binding TlsPorts}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <TextBlock x:Name="TlsExpiryDisplay" Text="{Binding TlsExpiry}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <StackPanel x:Name="IdentityActionsPanel" Orientation="Vertical" Spacing="8">
-                        <Button Content="Copy fingerprint" Click="CopyFingerprint_Click" />
                         <TextBlock x:Name="ResetHint" Visibility="Collapsed" Text="Identity reset is locked during transfers." TextWrapping="Wrap"/>
                         <Button x:Name="ResetIdentityButton" Content="Reset server identity" Click="ResetTlsIdentity_Click" />
                     </StackPanel>

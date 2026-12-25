@@ -21,6 +21,7 @@ namespace LocalMediaTransfer.GUI.Features.Send;
 public sealed partial class SendPage : Page
 {
     private readonly ObservableCollection<ReceiverItem> _receivers = [];
+    private readonly ObservableCollection<ReceiverItem> _nearby = [];
     private readonly ObservableCollection<TransferRow> _files = [];
     private readonly DiscoveryClient _discovery = new();
     private readonly PairingClient _pairing = new();
@@ -40,7 +41,9 @@ public sealed partial class SendPage : Page
     public SendPage()
     {
         InitializeComponent();
+        Steps.Configure(false, "1  Receiver", "2  Files", "3  Transfer");
         NavigationCacheMode = NavigationCacheMode.Required;
+        NearbyList.ItemsSource = _nearby;
         ReceiverList.ItemsSource = _receivers;
         FilesList.ItemsSource = _files;
         FilePreview.AttachReveal(FilesList);
@@ -51,6 +54,7 @@ public sealed partial class SendPage : Page
         base.OnNavigatedTo(e);
         _isNavigated = true;
         if (e.Parameter is not MainWindow window) return;
+        window.SenderPage = this;
         if (_window is not null && (_connectedReceiver != null || _addingFiles || IsTransferActive() || _state is SendState.Pairing or SendState.Searching))
         {
             _window.NativeTransferCancellationRequested -= OnNativeTransferCancellationRequested;
@@ -66,6 +70,14 @@ public sealed partial class SendPage : Page
         InitializeSender();
     }
 
+    internal bool BusyForUnpair => IsTransferActive() || _addingFiles || _state is SendState.Pairing or SendState.Searching;
+    internal void Unpaired(string id)
+    {
+        if (_connectedReceiver?.ServerId == id) _connectedReceiver = null;
+        if (_connectedReceiver == null && LoadRememberedReceivers())
+            SetState(SendState.ReceiverSelected, "Pairing removed. Choose a receiver.");
+    }
+
     private void InitializeSender()
     {
         _connectedReceiver = null;
@@ -73,6 +85,7 @@ public sealed partial class SendPage : Page
         _identityCorrupt = false;
         _clientId = "";
         _receivers.Clear();
+        _nearby.Clear();
         try
         {
             _clientId = _identityStore!.LoadOrCreate();
@@ -94,7 +107,7 @@ public sealed partial class SendPage : Page
         SetState(AppSettingsService.NearbySenderDiscoveryConsent
             ? SendState.ReceiverSelected : SendState.Consent,
             _receivers.Count == 0 ? "Scan nearby or enter an address to find a PC." :
-                $"{_receivers.Count} saved on this PC. No scan has run. Select a PC and reconnect to verify it.");
+                $"{_receivers.Count} saved on this PC. No scan has run. Reconnect to verify a saved PC.");
     }
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -108,6 +121,7 @@ public sealed partial class SendPage : Page
     private bool LoadRememberedReceivers()
     {
         _receivers.Clear();
+        _nearby.Clear();
         try
         {
             foreach (TrustedReceiver receiver in _trustStore!.Load()
@@ -133,6 +147,8 @@ public sealed partial class SendPage : Page
                 "Receivers may still list the old pairing, which you can remove on each receiver.",
                 "Reset Identity", "Cancel", ContentDialogButton.Close)) return;
 
+            if (!await DialogService.ConfirmAsync(XamlRoot, "Clear unreadable pairings?",
+                "Remove local saved destinations and pair again?", "Clear", "Cancel")) return;
             _trustStore!.ClearAfterUserConfirmation();
             _identityStore!.ResetInvalid();
             InitializeSender();
@@ -143,6 +159,7 @@ public sealed partial class SendPage : Page
 
     private async void Scan_Click(object sender, RoutedEventArgs e)
     {
+        if (_window?.Unpairing == true) return;
         if (!AppSettingsService.NearbySenderDiscoveryConsent)
         {
             bool consent;
@@ -174,6 +191,7 @@ public sealed partial class SendPage : Page
                 _activity.Token);
             IReadOnlyList<TrustedReceiver> trusted = _trustStore!.Load();
             _receivers.Clear();
+            _nearby.Clear();
             foreach (TrustedReceiver saved in trusted.OrderByDescending(item => item.LastSeen))
             {
                 DiscoveredReceiver? live = found.FirstOrDefault(item => item.ServerId == saved.ServerId);
@@ -181,11 +199,11 @@ public sealed partial class SendPage : Page
             }
             foreach (DiscoveredReceiver receiver in found.Where(item =>
                 trusted.All(saved => saved.ServerId != item.ServerId)))
-                _receivers.Add(ReceiverItem.FromDiscovered(receiver));
+                _nearby.Add(ReceiverItem.FromDiscovered(receiver));
 
             if (found.Count == 0 && _receivers.Count > 0)
                 SetState(SendState.ReceiverSelected, "No PCs found nearby. Saved PCs are still listed. Reconnect to check availability.");
-            else if (_receivers.Count == 0)
+            else if (_receivers.Count + _nearby.Count == 0)
                 SetState(SendState.Error,
                     "No receivers found. Check discovery consent, receiver readiness, private-network firewall access, VPN settings, and guest-network isolation. You can rescan or enter a private IPv4 address manually.");
             else
@@ -198,6 +216,7 @@ public sealed partial class SendPage : Page
 
     private async void ManualAddress_Click(object sender, RoutedEventArgs e)
     {
+        if (_window?.Unpairing == true) return;
         var input = new TextBox
         {
             Header = "Private IPv4 address and optional HTTPS port",
@@ -238,8 +257,11 @@ public sealed partial class SendPage : Page
                 item.ServerId == receiver.ServerId);
             var item = trusted is null ? ReceiverItem.FromDiscovered(receiver) :
                 ReceiverItem.Remembered(trusted, receiver);
-            _receivers.Insert(0, item);
-            ReceiverList.SelectedItem = item;
+            var target = trusted == null ? _nearby : _receivers;
+            var previous = target.FirstOrDefault(r => (r.Trusted?.ServerId ?? r.Discovered?.ServerId) == receiver.ServerId);
+            if (previous != null) target.Remove(previous);
+            target.Insert(0, item);
+            (trusted == null ? NearbyList : ReceiverList).ScrollIntoView(item);
             SetState(SendState.ReceiverSelected,
                 "Manual address verified. Pairing and certificate verification are still required.");
         }
@@ -247,30 +269,16 @@ public sealed partial class SendPage : Page
         catch (Exception exception) { await ShowConnectionErrorAsync(exception.Message); }
     }
 
-    private void ReceiverList_SelectionChanged(object sender,
-        SelectionChangedEventArgs e)
-    {
-        if (_clientId.Length == 0 || _trustStoreCorrupt ||
-            _state is SendState.Pairing or SendState.Searching || IsTransferActive()) return;
-        _connectedReceiver = null;
-        ReceiverItem? selected = ReceiverList.SelectedItem as ReceiverItem;
-        if (selected == null) SetState(SendState.ReceiverSelected, "Select a receiver to continue.");
-        ConnectButton.IsEnabled = selected is not null;
-        ForgetButton.IsEnabled = selected?.Trusted is not null;
-        if (selected is not null) SetState(SendState.ReceiverSelected,
-            selected.IdentityChanged
-                ? "Receiver identity changed. Forget it and pair again; there is no bypass."
-                : selected.Trusted != null ? "Saved pairing. Reconnect to verify this receiver."
-                : "New PC. Open pairing on the receiver and compare the codes.");
-    }
+    private void ManageDevices_Click(object sender, RoutedEventArgs e) => _window?.ManageDevices();
 
     private async void Connect_Click(object sender, RoutedEventArgs e)
     {
-        if (ReceiverList.SelectedItem is not ReceiverItem selected) return;
+        if (BusyForUnpair || _window?.Unpairing == true || _connectedReceiver != null) return;
+        if (sender is not Button { DataContext: ReceiverItem selected }) return;
         _connectedReceiver = null;
         if (selected.IdentityChanged)
         {
-            await ShowConnectionErrorAsync("The receiver identity changed. Forget this receiver and pair again.");
+            await ShowConnectionErrorAsync("The receiver identity changed. Unpair this receiver and pair again.");
             return;
         }
         if (selected.Trusted is not null)
@@ -309,7 +317,7 @@ public sealed partial class SendPage : Page
                 throw new NativeClientException("receiver_identity_changed", "The receiver changed after scanning. Scan again.");
             if (live.NativeWindows?.PairingAvailable != true)
                 throw new NativeClientException("pairing_closed",
-                    "On the receiving PC, open Receive → Pair a Windows computer. Then select Connect again.");
+                    "On the receiving PC, open Receive → Open pairing. Then select Pair computer again.");
             PairingSession session = await _pairing.StartAsync(live with { Name = selected.Discovered.Name },
                 _clientId, Environment.MachineName, _activity.Token);
             bool matches = await DialogService.ConfirmAsync(XamlRoot,
@@ -331,7 +339,6 @@ public sealed partial class SendPage : Page
             _trustStore!.Upsert(trusted);
             _connectedReceiver = trusted;
             if (!LoadRememberedReceivers()) return;
-            ReceiverList.SelectedItem = _receivers.FirstOrDefault(item => item.Trusted?.ServerId == trusted.ServerId);
             SetState(_sources.Count > 0 ? SendState.FileSelection : SendState.Connected,
                 $"Paired with {trusted.Name}. Each transfer needs approval.");
             if (XamlRoot is { } root) await DialogService.ShowPairingSuccessAsync(root, trusted.Name);
@@ -357,74 +364,32 @@ public sealed partial class SendPage : Page
     private async void Forget_Click(object sender, RoutedEventArgs e)
     {
         if (_state is SendState.Pairing or SendState.Searching || IsTransferActive()) return;
-        try { await ForgetSelectedAsync(); }
+        try { await ForgetSelectedAsync((sender as Button)?.DataContext as ReceiverItem); }
         catch (Exception exception) { ShowReceiverError(exception); }
     }
 
-    private async System.Threading.Tasks.Task ForgetSelectedAsync()
+    private async System.Threading.Tasks.Task ForgetSelectedAsync(ReceiverItem? selected)
     {
         if (_trustStoreCorrupt)
         {
+            if (!await DialogService.ConfirmAsync(XamlRoot, "Clear unreadable pairings?",
+                "Remove local saved destinations and pair again?", "Clear", "Cancel")) return;
             _trustStore!.ClearAfterUserConfirmation();
             if (!LoadRememberedReceivers()) return;
             SetState(SendState.ReceiverSelected,
                 "Corrupt saved trust was cleared. Pair receivers again before sending.");
             return;
         }
-        if (ReceiverList.SelectedItem is not ReceiverItem { Trusted: not null } selected) return;
-        TrustedReceiver trusted = selected.Trusted;
-        TrustedReceiver endpoint = selected.Discovered is null ? trusted : trusted with
-        {
-            Address = selected.Discovered.Address,
-            HttpsPort = selected.Discovered.HttpsPort
-        };
-        ForgetButton.IsEnabled = false;
-        SetState(SendState.Pairing, "Revoking this computer on the receiver…");
-        bool remoteRevoked;
-        try
-        {
-            remoteRevoked = await _pairing.UnpairAsync(endpoint, CancellationToken.None);
-        }
-        catch (Exception exception)
-        {
-            bool forgetLocally = await DialogService.ConfirmAsync(XamlRoot,
-                "Receiver could not be reached",
-                "Local Media Transfer could not revoke this computer on the receiver. " +
-                "The receiver may still list this computer as trusted.\n\n" +
-                "Forget the saved connection only on this computer?\n\n" +
-                exception.Message,
-                "Forget Locally", "Keep Pairing", ContentDialogButton.Close);
-            if (!forgetLocally)
-            {
-                ForgetButton.IsEnabled = true;
-                SetState(SendState.ReceiverSelected,
-                    "Pairing kept because receiver-side revocation was not confirmed.");
-                return;
-            }
-            if (!RemoveLocalTrust(trusted)) return;
-            SetState(SendState.ReceiverSelected,
-                "Forgot locally. Receiver-side trust could not be revoked; remove this computer on the receiver if it is still listed.");
-            return;
-        }
-
-        if (!RemoveLocalTrust(trusted)) return;
-        SetState(SendState.ReceiverSelected, remoteRevoked
-            ? "Unpaired on both computers. Open pairing on the receiver to pair again."
-            : "The receiver no longer trusted this computer. The local saved connection was removed.");
-    }
-
-    private bool RemoveLocalTrust(TrustedReceiver trusted)
-    {
-        _trustStore!.Forget(trusted.ServerId);
-        if (_connectedReceiver?.ServerId == trusted.ServerId) _connectedReceiver = null;
-        return LoadRememberedReceivers();
+        if (selected?.Trusted == null) return;
+        if (_window == null || _trustStore == null) return;
+        var message = await _window.UnpairAsync(_trustStore, selected.Trusted);
+        if (message != null && _connectedReceiver == null && !BusyForUnpair) SetState(SendState.ReceiverSelected, message);
     }
 
     private void ChangeReceiver_Click(object sender, RoutedEventArgs e)
     {
         if (!CanEditSelection()) return;
         _connectedReceiver = null;
-        ReceiverList.SelectedItem = null;
         InitializeSender();
         Scroller.ChangeView(null, 0, null, true);
     }
@@ -543,15 +508,8 @@ public sealed partial class SendPage : Page
             "File selection cleared.");
     }
 
-    private void Remove_Entered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) =>
-        ProtectedCursor = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.Hand);
-
-    private void Remove_Exited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) =>
-        ProtectedCursor = null;
-
     private void RemoveFile_Click(object sender, RoutedEventArgs e)
     {
-        ProtectedCursor = null;
         if (!CanEditSelection() || sender is not Button { Tag: string fileId }) return;
         TransferRow? display = _files.FirstOrDefault(item => item.FileId == fileId);
         if (display is not null) _files.Remove(display);
@@ -565,10 +523,10 @@ public sealed partial class SendPage : Page
 
     private async void Send_Click(object sender, RoutedEventArgs e)
     {
-        if (!CanEditSelection() || _connectedReceiver is null || _sources.Count == 0) return;
+        if (_window?.Unpairing == true || !CanEditSelection() || _connectedReceiver is null || _sources.Count == 0) return;
         var receiver = _connectedReceiver;
         var requested = DateTimeOffset.UtcNow;
-        bool skipExact = SkipDuplicatesCheckBox.IsChecked != false;
+        bool skipExact = SkipDuplicatesSwitch.IsOn;
         long? planned = null;
         long acknowledged = 0;
         var attempt = new TransferReport.Context(null, _window?.ReceiverStatus.ToString(), skipExact, [],
@@ -748,6 +706,9 @@ public sealed partial class SendPage : Page
         static Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
         ReceiverCard.Visibility = Show(choosing);
         DestinationCard.Visibility = Show(!choosing);
+        if (transferring && TransferCard.Visibility != Visibility.Visible ||
+            !choosing && !transferring && FileCard.Visibility != Visibility.Visible)
+            Scroller.ChangeView(null, 0, null, true);
         FileCard.Visibility = Show(!choosing && !transferring);
         TransferCard.Visibility = Show(transferring);
         SendButton.Visibility = ApprovalHint.Visibility = Show(!choosing && !transferring);
@@ -764,19 +725,10 @@ public sealed partial class SendPage : Page
         DestinationName.Text = _connectedReceiver?.Name ?? "";
         DestinationAddress.Text = choosing ? "" : DestinationName.Text == _connectedReceiver!.Address
             ? "Verified pairing" : $"Verified pairing  ·  {_connectedReceiver.Address}";
-        var current = choosing ? ReceiverStep : transferring ? TransferStep : FilesStep;
-        foreach (var step in new[] { ReceiverStep, FilesStep, TransferStep })
-        {
-            bool selected = step == current;
-            step.Background = (Brush)Application.Current.Resources[selected ? "LmtTint" : "LmtPage"];
-            ((TextBlock)step.Child).Foreground = (Brush)Application.Current.Resources[
-                selected ? "LmtAccent" : "TextFillColorSecondaryBrush"];
-        }
+        Steps.Select(choosing ? 0 : transferring ? 2 : 1);
         ConnectionProgress.Visibility = checking || _addingFiles
             ? Visibility.Visible : Visibility.Collapsed;
         ConnectionProgress.IsIndeterminate = ConnectionProgress.Visibility == Visibility.Visible;
-        ConnectButton.Content = ReceiverList.SelectedItem is ReceiverItem { Trusted: not null }
-            ? "Reconnect" : "Pair computer";
         StatusBar.Title = StateTitle(state);
         StatusBar.Message = message;
         StatusBar.Severity = state == SendState.Error ? InfoBarSeverity.Error :
@@ -792,15 +744,20 @@ public sealed partial class SendPage : Page
         bool busy = state is SendState.Preparing or SendState.WaitingForApproval or
             SendState.Uploading or SendState.Pairing or SendState.Searching;
         busy |= _addingFiles;
-        SkipDuplicatesCheckBox.IsEnabled = !busy;
+        SkipDuplicatesSwitch.IsEnabled = !busy;
         FilesList.IsEnabled = !busy;
         ClearFilesButton.IsEnabled = !busy && _files.Count > 0;
         bool canChooseReceiver = !busy && _clientId.Length > 0 && !_trustStoreCorrupt;
-        ReceiverList.IsEnabled = canChooseReceiver;
-        ConnectButton.IsEnabled = canChooseReceiver && ReceiverList.SelectedItem is not null;
-        ForgetButton.Content = _trustStoreCorrupt ? "Clear corrupt saved trust" : "Forget";
-        ForgetButton.IsEnabled = !busy && (_trustStoreCorrupt ||
-            (canChooseReceiver && ReceiverList.SelectedItem is ReceiverItem { Trusted: not null }));
+        ReceiverList.IsEnabled = NearbyList.IsEnabled = canChooseReceiver;
+        HelpCard.Visibility = Show(choosing);
+        ReceiverList.Visibility = Show(_receivers.Count > 0);
+        NearbyList.Visibility = Show(_nearby.Count > 0);
+        NoSaved.Visibility = Show(_receivers.Count == 0);
+        NoNearby.Visibility = Show(_nearby.Count == 0);
+        NoNearby.Text = checking ? "Checking receivers…" : "Scan or enter an address to find a new PC.";
+        ForgetButton.Visibility = Show(_trustStoreCorrupt);
+        ForgetButton.IsEnabled = !busy && _trustStoreCorrupt;
+
         ScanButton.IsEnabled = canChooseReceiver;
         ManualAddressButton.IsEnabled = canChooseReceiver;
         ResetIdentityButton.Visibility = _identityCorrupt ? Visibility.Visible : Visibility.Collapsed;
@@ -815,6 +772,7 @@ public sealed partial class SendPage : Page
             _trustStoreCorrupt = true;
             _connectedReceiver = null;
             _receivers.Clear();
+            _nearby.Clear();
         }
         SetError(exception.Message);
     }
@@ -868,6 +826,8 @@ public sealed partial class SendPage : Page
         public DiscoveredReceiver? Discovered { get; }
         public TrustedReceiver? Trusted { get; }
         public bool IdentityChanged { get; }
+        public string Action => Trusted != null ? "Reconnect" : "Pair computer";
+        public Visibility CanUnpair => Trusted == null ? Visibility.Collapsed : Visibility.Visible;
         public string DisplayName { get; }
         public string Details { get; }
 

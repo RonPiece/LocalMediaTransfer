@@ -19,6 +19,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
             <Grid>
@@ -33,39 +34,43 @@
                     Style="{StaticResource LmtCardBorderStyle}"
                     Padding="18">
                 <StackPanel Spacing="12">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Border Style="{StaticResource LmtBadge}" Padding="9"><SymbolIcon Symbol="Download" Foreground="{ThemeResource LmtAccent}"/></Border>
-                        <TextBlock Text="Receive from a Windows computer" FontSize="16"
-                                   FontWeight="SemiBold"
-                                   VerticalAlignment="Center" />
-                    </StackPanel>
-                    <TextBlock x:Name="NativeReceiverStatus"
-                               Text="Checking the local receiver…"
-                               TextWrapping="Wrap"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <TextBlock x:Name="PendingApprovalsText"
-                               Text="No approvals pending"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <StackPanel x:Name="NativeReceiverActions"
-                                Orientation="Horizontal"
-                                Spacing="8">
-                        <Button x:Name="PairWindowsButton"
-                                Content="Pair a Windows computer" Style="{StaticResource LmtPrimary}"
-                                Click="PairWindows_Click"
-                                AutomationProperties.Name="Open Windows computer pairing for two minutes" />
-                        <Button x:Name="CloseWindowsPairingButton"
-                                Content="Close pairing"
-                                Click="CloseWindowsPairing_Click"
-                                Visibility="Collapsed"
-                                AutomationProperties.Name="Close Windows computer pairing now" />
-                        <ToggleSwitch x:Name="NearbyReceiverToggle"
-                                      Header="Nearby Windows discovery"
-                                      Toggled="NearbyReceiverToggle_Toggled"
-                                      AutomationProperties.Name="Allow nearby Windows computers to discover this receiver" />
-                    </StackPanel>
-                    <TextBlock Text="Every Windows transfer needs approval. You can minimize the app while receiving." FontSize="12"
-                               TextWrapping="Wrap"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <TextBlock Text="Receive from a Windows computer" FontSize="16" FontWeight="SemiBold"/>
+                    <Border Style="{StaticResource LmtRow}" ui:RowFeedback.Enabled="True">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource LmtBadge}" Padding="10"><FontIcon Glyph="&#xE7F8;" Foreground="{ThemeResource LmtAccent}"/></Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="New computers" FontWeight="SemiBold"/>
+                                <TextBlock x:Name="NativeReceiverStatus" TextWrapping="Wrap" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                <Button x:Name="PairWindowsButton" Content="Open pairing" Width="154" Style="{StaticResource LmtPrimary}"
+                                        Click="PairWindows_Click" AutomationProperties.Name="Open Windows computer pairing for two minutes"/>
+                                <Button x:Name="CloseWindowsPairingButton" Content="Close pairing" Width="154"
+                                        Click="CloseWindowsPairing_Click" Visibility="Collapsed" AutomationProperties.Name="Close Windows computer pairing now"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Style="{StaticResource LmtRow}" ui:RowFeedback.Enabled="True">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Border Style="{StaticResource LmtBadge}" Padding="10"><SymbolIcon Symbol="ProtectedDocument" Foreground="{ThemeResource LmtAccent}"/></Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="Paired computers" FontWeight="SemiBold"/>
+                                <TextBlock Text="Saved PCs can reconnect. You approve each transfer." FontSize="13" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock x:Name="PendingApprovalsText" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                            <Button Grid.Column="2" Width="154" Content="Manage devices" Click="ManageDevices_Click"/>
+                        </Grid>
+                    </Border>
+                    <Grid>
+                        <StackPanel Margin="0,0,74,0" VerticalAlignment="Center">
+                            <TextBlock Text="Nearby Windows discovery" FontWeight="SemiBold"/>
+                            <TextBlock Text="Let nearby devices find this PC. New connections still need approval." TextWrapping="Wrap" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
+                        <ToggleSwitch x:Name="NearbyReceiverToggle" HorizontalAlignment="Right" OnContent="" OffContent="" MinWidth="0"
+                                      Toggled="NearbyReceiverToggle_Toggled" AutomationProperties.Name="Allow nearby Windows computers to discover this receiver"/>
+                    </Grid>
                 </StackPanel>
             </Border>
 
@@ -99,8 +104,8 @@
                                    TextWrapping="Wrap"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         <Image x:Name="QrCodeImage"
-                               Width="210"
-                               Height="210"
+                               Width="172"
+                               Height="172"
                                MinWidth="150"
                                MinHeight="150"
                                HorizontalAlignment="Center"
@@ -119,8 +124,38 @@
                     <Border Style="{StaticResource LmtCardBorderStyle}"
                             Padding="18">
                         <StackPanel Spacing="12">
+                            <TextBlock Text="Receiver controls" FontWeight="SemiBold" />
+                            <TextBlock Text="Manage incoming transfers on this PC."
+                                       TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <StackPanel x:Name="ReceiverControlActions"
+                                        Orientation="Vertical"
+                                        Spacing="8">
+                                <Button x:Name="OpenFolderBtn"
+                                        AutomationProperties.Name="Open received files"
+                                        Style="{StaticResource LmtReceiverAction}"
+                                        Click="OpenUploadFolder_Click">
+                                    <StackPanel Style="{StaticResource ReceiverActionContent}">
+                                        <Grid Width="16" Height="16" VerticalAlignment="Center">
+                                            <Path Data="M1,4 Q1,3 2,3 H6 L8,5 H14 Q15,5 15,6 V13 H1 Z M1,7 H15"
+                                                  Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1.4" StrokeLineJoin="Round"/>
+                                        </Grid>
+                                        <TextBlock Text="Open received files" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                                <ui:ReceiverControls/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+                    <Border Grid.Row="3" Style="{StaticResource LmtCardBorderStyle}"
+                            Padding="18">
+                        <StackPanel Spacing="12">
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Border Style="{StaticResource LmtBadge}" Padding="9"><SymbolIcon Symbol="World" Foreground="{ThemeResource LmtAccent}"/></Border>
+                                <Border Style="{StaticResource LmtBadge}" Padding="9"><Grid Width="22" Height="20">
+                                    <Path Data="M2,2 H20 V18 H2 Z M2,7 H20 M5,4.5 H6 M8,4.5 H9" Stroke="{ThemeResource LmtAccent}" StrokeThickness="1.6" StrokeLineJoin="Round"/>
+                                </Grid></Border>
                                 <TextBlock Text="Browser transfer" FontSize="16"
                                            FontWeight="SemiBold"
                                            VerticalAlignment="Center" />
@@ -253,34 +288,6 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource LmtCardBorderStyle}"
-                            Padding="18">
-                        <StackPanel Spacing="12">
-                            <TextBlock Text="Receiver controls" FontWeight="SemiBold" />
-                            <TextBlock Text="Manage incoming transfers on this PC."
-                                       TextWrapping="Wrap"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <StackPanel x:Name="ReceiverControlActions"
-                                        Orientation="Vertical"
-                                        Spacing="8">
-                                <Button x:Name="OpenFolderBtn"
-                                        AutomationProperties.Name="Open received files"
-                                        Style="{StaticResource LmtReceiverAction}"
-                                        Click="OpenUploadFolder_Click">
-                                    <StackPanel Style="{StaticResource ReceiverActionContent}">
-                                        <Grid Width="16" Height="16" VerticalAlignment="Center">
-                                            <Path Data="M1,4 Q1,3 2,3 H6 L8,5 H14 Q15,5 15,6 V13 H1 Z M1,7 H15"
-                                                  Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1.4" StrokeLineJoin="Round"/>
-                                        </Grid>
-                                        <TextBlock Text="Open received files" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                </Button>
-                                <ui:ReceiverControls/>
-                            </StackPanel>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
-            </Grid>
         </Grid>
     </ScrollViewer>
 </Page>

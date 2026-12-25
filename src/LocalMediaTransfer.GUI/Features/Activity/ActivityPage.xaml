@@ -3,19 +3,14 @@
     x:Class="LocalMediaTransfer.GUI.Features.Activity.ActivityPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="using:LocalMediaTransfer.GUI.AppServices"
     xmlns:lvc="using:LiveChartsCore.SkiaSharpView.WinUI"
     Background="{ThemeResource LmtPage}"
     SizeChanged="Page_SizeChanged">
 
     <Page.Resources>
-        <Style x:Key="HistoryReportButton" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
-            <Setter Property="Padding" Value="12,6"/>
-            <Setter Property="CornerRadius" Value="6"/>
-        </Style>
         <DataTemplate x:Key="WideTransferItemTemplate">
-            <Border Background="Transparent" PointerEntered="Row_Entered" PointerExited="Row_Exited"
-                    Unloaded="Row_Unloaded" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
-                    BorderThickness="1" CornerRadius="8" Margin="4" Padding="12">
+            <Border Style="{StaticResource LmtRow}" ui:RowFeedback.Enabled="True">
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
@@ -35,16 +30,14 @@
                         <TextBlock Text="{Binding PeakSpeed}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </StackPanel>
                     <TextBlock Grid.Column="3" Text="{Binding Time}" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <Button Style="{StaticResource HistoryReportButton}" Content="{Binding ReportAction}"
-                            PointerEntered="Report_Entered" PointerExited="Report_Exited" Unloaded="Report_Unloaded" AutomationProperties.HelpText="{Binding ReportHint}" ToolTipService.ToolTip="{Binding ReportHint}" IsEnabled="{Binding HasReport}" Click="Report_Click" VerticalAlignment="Center" Grid.Column="4" HorizontalAlignment="Right"/>
+                    <Button Style="{StaticResource LmtPrimary}" Content="{Binding ReportAction}"
+                            AutomationProperties.HelpText="{Binding ReportHint}" ToolTipService.ToolTip="{Binding ReportHint}" IsEnabled="{Binding HasReport}" Click="Report_Click" VerticalAlignment="Center" Grid.Column="4" HorizontalAlignment="Right"/>
                 </Grid>
             </Border>
         </DataTemplate>
 
         <DataTemplate x:Key="NarrowTransferItemTemplate">
-            <Border Background="Transparent" PointerEntered="Row_Entered" PointerExited="Row_Exited"
-                    Unloaded="Row_Unloaded" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"
-                    BorderThickness="1" CornerRadius="8" Margin="4" Padding="12">
+            <Border Style="{StaticResource LmtRow}" ui:RowFeedback.Enabled="True">
                 <StackPanel Spacing="4">
                     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                     <TextBlock Text="{Binding Outcome}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
@@ -53,8 +46,8 @@
                     <TextBlock Text="{Binding AverageSpeed}" />
                     <TextBlock Text="{Binding PeakSpeed}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <TextBlock Text="{Binding Time}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    <Button Style="{StaticResource HistoryReportButton}" Content="{Binding ReportAction}"
-                            PointerEntered="Report_Entered" PointerExited="Report_Exited" Unloaded="Report_Unloaded" AutomationProperties.HelpText="{Binding ReportHint}" ToolTipService.ToolTip="{Binding ReportHint}" IsEnabled="{Binding HasReport}" Click="Report_Click" VerticalAlignment="Center" HorizontalAlignment="Left"/>
+                    <Button Style="{StaticResource LmtPrimary}" Content="{Binding ReportAction}"
+                            AutomationProperties.HelpText="{Binding ReportHint}" ToolTipService.ToolTip="{Binding ReportHint}" IsEnabled="{Binding HasReport}" Click="Report_Click" VerticalAlignment="Center" HorizontalAlignment="Left"/>
                 </StackPanel>
             </Border>
         </DataTemplate>
@@ -77,8 +70,6 @@
             <StackPanel Grid.Row="0" Spacing="16">
                 <Grid>
                     <TextBlock Text="Activity" Style="{StaticResource LmtHeading}" />
-                    <Button HorizontalAlignment="Right" Content="Reports folder" Click="Reports_Click"
-                            ToolTipService.ToolTip="Open the folder containing local transfer reports"/>
                 </Grid>
                 <Border x:Name="OutgoingCard" Style="{StaticResource LmtCardBorderStyle}" Padding="16" Visibility="Collapsed">
                     <StackPanel Spacing="8">
@@ -170,13 +161,11 @@
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
-                        <SelectorBar x:Name="HistoryTabs" AutomationProperties.Name="Transfer history">
-                            <SelectorBarItem x:Name="WindowsTab" Text="Windows transfers" IsSelected="True"/>
-                            <SelectorBarItem x:Name="MobileTab" Text="Mobile transfers"/>
-                        </SelectorBar>
-                        <Button x:Name="ClearHistoryButton" Grid.Row="1" Grid.Column="0"
-                                Content="Clear history" HorizontalAlignment="Stretch"
-                                Click="ClearHistory_Click" />
+                        <ui:SegmentStrip x:Name="HistoryTabs" MaxWidth="350" HorizontalAlignment="Stretch" AutomationProperties.Name="Transfer history"/>
+                        <StackPanel x:Name="HistoryActions" Grid.Row="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                            <Button Content="Open reports folder" Click="Reports_Click"/>
+                            <Button x:Name="ClearHistoryButton" Content="Clear history" Click="ClearHistory_Click"/>
+                        </StackPanel>
                     </Grid>
                     <TextBlock x:Name="ReportHint" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
                     <Grid x:Name="RecentTransfersHeader" Margin="17,4,17,0"
@@ -191,12 +180,13 @@
                         <TextBlock Grid.Column="0" Text="Transfer" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         <TextBlock Grid.Column="1" Text="Size" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         <TextBlock Grid.Column="2" Text="Speed" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        <TextBlock Grid.Column="4" Text="Details" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                         <TextBlock Grid.Column="3" Text="Completed" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </Grid>
                     <Grid MinHeight="88">
                         <ListView x:Name="RecentTransfersList" SelectionMode="None"
                                   HorizontalContentAlignment="Stretch"
-                                  AutomationProperties.Name="Recent transfer sessions" MaxHeight="640"
+                                  AutomationProperties.Name="Recent transfer sessions" MaxHeight="410"
                                   ItemTemplate="{StaticResource NarrowTransferItemTemplate}">
                             <ListView.ItemContainerStyle>
                                 <Style TargetType="ListViewItem">

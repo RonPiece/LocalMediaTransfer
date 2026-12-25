@@ -43,7 +43,8 @@ namespace LocalMediaTransfer.GUI.Features.Activity
                 }
             ];
             SpeedChart.Series = series;
-            HistoryTabs.SelectionChanged += (_, _) => RenderHistory();
+            HistoryTabs.Configure(true, "Windows transfers", "Mobile transfers");
+            HistoryTabs.Selected += index => { MobileSelected = index == 1; RenderHistory(); };
             RenderHistory();
         }
 
@@ -139,7 +140,8 @@ namespace LocalMediaTransfer.GUI.Features.Activity
             OutgoingProgress.Value = _mainWindow.OutgoingPercent;
         }
 
-        private bool MobileSelected => HistoryTabs.SelectedItem == MobileTab;
+        private bool MobileSelected { get; set; }
+        private bool _clearing;
         private TransferHistoryItem[] _windows = [];
         private string _windowsHint = "Loading Windows reports…";
         private int _total;
@@ -154,7 +156,7 @@ namespace LocalMediaTransfer.GUI.Features.Activity
             bool mobile = MobileSelected;
             RecentTransfersList.ItemsSource = mobile ? ViewModel.RecentTransfers : _windows;
             ReportHint.Text = mobile ? "Phone and browser sessions · Report exports the saved session as JSON." : _windowsHint;
-            ClearHistoryButton.Visibility = mobile ? Visibility.Visible : Visibility.Collapsed;
+
             Newer.Visibility = !mobile && _page > 0 ? Visibility.Visible : Visibility.Collapsed;
             Older.Visibility = !mobile && (_page + 1) * PageSize < _total ? Visibility.Visible : Visibility.Collapsed;
             RecentTransfersEmptyText.Text = mobile ? "No mobile transfers to show." : "No Windows transfers to show.";
@@ -169,7 +171,7 @@ namespace LocalMediaTransfer.GUI.Features.Activity
                 var result = await Task.Run(() =>
                 {
                     var folder = TransferReports.DirectoryPath;
-                    string[] files = Directory.Exists(folder) ? Directory.GetFiles(folder, "*.json") : [];
+                    string[] files = HistoryReports.VisibleWindows(folder);
                     Array.Sort(files, StringComparer.OrdinalIgnoreCase);
                     Array.Reverse(files);
                     int index = Math.Min(page, Math.Max(0, (files.Length - 1) / PageSize));
@@ -192,35 +194,6 @@ namespace LocalMediaTransfer.GUI.Features.Activity
                 if (!MobileSelected) RenderHistory();
             }
         }
-
-        private static void Highlight(object sender, bool active)
-        {
-            if (sender is not Border row) return;
-            row.Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[active ? "LmtTint" : "LmtCard"];
-            row.BorderBrush = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources[active ? "LmtAccent" : "LmtStroke"];
-        }
-
-        private void Row_Entered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => Highlight(sender, true);
-        private void Row_Exited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => Highlight(sender, false);
-        private void Row_Unloaded(object sender, RoutedEventArgs e) => Highlight(sender, false);
-
-        private Button? _hovered;
-        private void Report_Entered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
-        {
-            if (sender is not Button { IsEnabled: true } button) return;
-            _hovered = button;
-            ProtectedCursor = Microsoft.UI.Input.InputSystemCursor.Create(Microsoft.UI.Input.InputSystemCursorShape.Hand);
-        }
-
-        private void ClearReportCursor(object sender)
-        {
-            if (!ReferenceEquals(sender, _hovered)) return;
-            ProtectedCursor = null;
-            _hovered = null;
-        }
-
-        private void Report_Exited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) => ClearReportCursor(sender);
-        private void Report_Unloaded(object sender, RoutedEventArgs e) => ClearReportCursor(sender);
 
         private async void Report_Click(object sender, RoutedEventArgs e)
         {
@@ -251,27 +224,27 @@ namespace LocalMediaTransfer.GUI.Features.Activity
 
         private async void ClearHistory_Click(object sender, RoutedEventArgs e)
         {
-            if (!MobileSelected || _pipeClient == null || _mainWindow == null)
-            {
-                return;
-            }
-
-            if (!await DialogService.ConfirmAsync(
-                    XamlRoot,
-                    "Clear transfer history?",
-                    "Remove phone and browser history. Received files and exported reports will be kept.",
-                    "Clear history",
-                    "Cancel"))
-            {
-                return;
-            }
-
+            bool mobile = MobileSelected;
+            if (_clearing || _mainWindow == null || (mobile && _pipeClient == null)) return;
+            _clearing = true;
             ClearHistoryButton.IsEnabled = false;
             try
             {
+                string[] snapshot = mobile ? [] : await Task.Run(() => HistoryReports.VisibleWindows(TransferReports.DirectoryPath));
+                if (!IsLoaded || mobile != MobileSelected || !await DialogService.ConfirmAsync(
+                    XamlRoot, mobile ? "Clear mobile history?" : "Clear Windows history?",
+                    (mobile ? "Remove phone and browser history." : $"Hide all {snapshot.Length} Windows entries across all pages.") +
+                    " Transferred files and JSON reports will be kept.",
+                    "Clear history", "Cancel")) return;
+                if (!mobile)
+                {
+                    await Task.Run(() => HistoryReports.HideWindows(TransferReports.DirectoryPath, snapshot));
+                    if (IsLoaded) ResetReports();
+                    return;
+                }
                 PipeCommandAcknowledgement result =
                     await ViewModel.ClearTransferHistoryAsync(
-                        _pipeClient,
+                        _pipeClient!,
                         message => _mainWindow.AddNetworkLog(message));
                 if (!result.Success)
                 {
@@ -287,11 +260,12 @@ namespace LocalMediaTransfer.GUI.Features.Activity
                 await DialogService.ShowMessageAsync(
                     XamlRoot,
                     "History was not cleared",
-                    "The receiver did not complete the request. Check that it is running and try again.");
+                    mobile ? "Check that the receiver is running and try again." : "Check access to the reports folder and try again.");
             }
             finally
             {
-                RenderHistory();
+                _clearing = false;
+                if (IsLoaded) RenderHistory();
             }
         }
 
@@ -312,14 +286,11 @@ namespace LocalMediaTransfer.GUI.Features.Activity
             Place(DurationCard, 2 / columns, 2 % columns);
             Place(TotalCard, 3 / columns, 3 % columns);
 
-            RecentTitleGrid.RowSpacing = desktop ? 0 : 8;
-            RecentTitleColumn2.Width = desktop ? GridLength.Auto : new GridLength(0);
-            Grid.SetRow(ClearHistoryButton, desktop ? 0 : 1);
-            Grid.SetColumn(ClearHistoryButton, desktop ? 1 : 0);
-            ClearHistoryButton.HorizontalAlignment = desktop
-                ? HorizontalAlignment.Right
-                : HorizontalAlignment.Stretch;
-
+            bool inlineActions = e.NewSize.Width >= 770;
+            RecentTitleColumn2.Width = inlineActions ? GridLength.Auto : new GridLength(0);
+            Grid.SetRow(HistoryActions, inlineActions ? 0 : 1);
+            Grid.SetColumn(HistoryActions, inlineActions ? 1 : 0);
+            RecentTransfersList.MaxHeight = Math.Clamp(e.NewSize.Height - 270, 190, 620);
             bool wideTable = ResponsiveLayoutDecisions.UseDesktopTransferTable(e.NewSize.Width);
             RecentTransfersHeader.Visibility = wideTable && RecentTransfersList.Items.Count > 0
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -335,7 +306,7 @@ namespace LocalMediaTransfer.GUI.Features.Activity
         {
             bool hasTransfers = RecentTransfersList.Items.Count > 0;
             RecentTransfersEmptyText.Visibility = hasTransfers ? Visibility.Collapsed : Visibility.Visible;
-            ClearHistoryButton.IsEnabled = hasTransfers;
+            ClearHistoryButton.IsEnabled = !_clearing && hasTransfers;
             RecentTransfersHeader.Visibility = hasTransfers && _isWideTransferTable == true
                 ? Visibility.Visible : Visibility.Collapsed;
         }

@@ -179,7 +179,10 @@
                     Style="{StaticResource LmtCardBorderStyle}"
                     Padding="20">
                 <StackPanel Spacing="12">
-                    <TextBlock Text="Connection Log" FontWeight="SemiBold" />
+                    <Grid>
+                        <TextBlock Text="Connection Log" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                        <Button HorizontalAlignment="Right" Content="Copy log" Click="CopyLog_Click"/>
+                    </Grid>
                     <ListView x:Name="ConnectionLog" Height="232" SelectionMode="None"
                               HorizontalContentAlignment="Stretch" AutomationProperties.Name="Connection log entries"
                               ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollMode="Enabled"

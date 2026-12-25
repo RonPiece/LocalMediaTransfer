@@ -13,7 +13,7 @@
         <MicaBackdrop />
     </Window.SystemBackdrop>
 
-    <Grid Background="{ThemeResource LmtShell}" x:Name="RootGrid" ActualThemeChanged="RootGrid_ActualThemeChanged">
+    <ui:InteractionGrid xmlns:ui="using:LocalMediaTransfer.GUI.AppServices" Background="{ThemeResource LmtShell}" x:Name="RootGrid" ActualThemeChanged="RootGrid_ActualThemeChanged">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="12" />
@@ -132,5 +132,5 @@
                 </MenuFlyout>
             </tb:TaskbarIcon.ContextFlyout>
         </tb:TaskbarIcon>
-    </Grid>
+    </ui:InteractionGrid>
 </Window>

@@ -50,7 +50,7 @@ namespace LocalMediaTransfer.GUI.Features.Security
                 _pipeClient.ConnectionChanged += TrustConnectionChanged;
                 RefreshPairings();
                 _isInitializing = true;
-                AutoApproveKnownToggle.IsOn = AppSettingsService.AutoApproveKnownDevices;
+                AskEveryTime.IsOn = !AppSettingsService.AutoApproveKnownDevices;
                 _isInitializing = false;
             }
         }
@@ -105,17 +105,44 @@ namespace LocalMediaTransfer.GUI.Features.Security
                 var saved = store.Load().OrderByDescending(item => item.LastSeen)
                     .Select(item => new TrustedDeviceData
                     {
-                        DeviceName = item.Name, LastIp = item.Address, ClientType = "windows"
+                        DeviceId = item.ServerId, DeviceName = item.Name, LastIp = item.Address, ClientType = "windows"
                     }).ToArray();
                 SavedList.ItemsSource = saved;
                 SavedHint.Text = saved.Length == 0 ? "No destinations saved. Pair a PC from Send." :
-                    "Saved destinations are verified when you reconnect. Select a PC in Send to forget it.";
+                    "Outgoing · These are the destinations you can reconnect to from Send.";
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NativeClientException)
             {
                 SavedList.ItemsSource = null;
                 SavedHint.Text = "Could not read saved destinations. Open Send to review the saved pairing.";
             }
+        }
+
+        private void CopyToken_Click(object sender, RoutedEventArgs e)
+        {
+            if (!string.IsNullOrWhiteSpace(ViewModel.Token)) ClipboardService.SetSensitiveText(ViewModel.Token);
+        }
+
+        private async void UnpairSaved_Click(object sender, RoutedEventArgs e)
+        {
+            if (_mainWindow == null || sender is not Button { DataContext: TrustedDeviceData device } ||
+                !TryBeginSecurityAction()) return;
+            try
+            {
+                var profile = ApplicationEnvironment.Current;
+                var store = new TrustedReceiverStore(Path.Combine(profile.DataRoot, "windows-client"), profile.Name);
+                var receiver = store.Load().FirstOrDefault(r => r.ServerId == device.DeviceId);
+                string? result = receiver == null ? null : await _mainWindow.UnpairAsync(store, receiver);
+                if (!IsLoaded) return;
+                RefreshPairings();
+                if (result != null) SavedHint.Text = result;
+            }
+            catch (Exception ex)
+            {
+                App.LogDiagnostic("Security", "Saved receiver removal failed.", ex);
+                SavedHint.Text = "Could not update saved receivers. Refresh to verify the pairing.";
+            }
+            finally { EndSecurityAction(); }
         }
 
         private async void RevokeDevice_Click(object sender, RoutedEventArgs e)
@@ -126,20 +153,30 @@ namespace LocalMediaTransfer.GUI.Features.Security
                 return;
             }
 
+            if (_mainWindow?.TransferBusy == true)
+            {
+                await DialogService.ShowMessageAsync(XamlRoot, "Transfer in progress", "Finish the transfer before unpairing a sender.");
+                return;
+            }
             if (!TryBeginSecurityAction()) return;
             try
             {
                 string deviceName = (button.DataContext as TrustedDeviceData)?.DeviceName ?? "this device";
                 if (!await DialogService.ConfirmAsync(
                     XamlRoot,
-                    "Revoke trusted device?",
+                    "Unpair trusted sender?",
                     $"{deviceName} will need to be approved again before it can transfer files.",
-                    "Revoke",
+                    "Unpair",
                     "Cancel"))
                 {
                     return;
                 }
 
+                if (_mainWindow?.TransferBusy == true)
+                {
+                    await DialogService.ShowMessageAsync(XamlRoot, "Pairing kept", "A transfer started. Try again when it finishes.");
+                    return;
+                }
                 PipeCommandAcknowledgement result =
                     await ViewModel.RevokeTrustedDeviceAsync(_pipeClient, deviceId);
                 if (!result.Success)
@@ -162,7 +199,7 @@ namespace LocalMediaTransfer.GUI.Features.Security
         {
             if (_pipeClient == null || _isInitializing) return;
             if (!TryBeginSecurityAction()) return;
-            bool requested = AutoApproveKnownToggle.IsOn;
+            bool requested = !AskEveryTime.IsOn;
             try
             {
                 PipeCommandAcknowledgement result =
@@ -170,7 +207,7 @@ namespace LocalMediaTransfer.GUI.Features.Security
                 if (result.Success) return;
 
                 _isInitializing = true;
-                AutoApproveKnownToggle.IsOn = !requested;
+                AskEveryTime.IsOn = requested;
                 _isInitializing = false;
                 await DialogService.ShowMessageAsync(
                     XamlRoot,
@@ -259,8 +296,8 @@ namespace LocalMediaTransfer.GUI.Features.Security
             _securityActionPending = true;
             RegenerateTokenButton.IsEnabled = false;
             ResetIdentityButton.IsEnabled = false;
-            TrustedDevicesList.IsEnabled = WindowsSenderList.IsEnabled = false;
-            AutoApproveKnownToggle.IsEnabled = false;
+            SavedList.IsEnabled = TrustedDevicesList.IsEnabled = WindowsSenderList.IsEnabled = false;
+            AskEveryTime.IsEnabled = false;
             return true;
         }
 
@@ -269,8 +306,8 @@ namespace LocalMediaTransfer.GUI.Features.Security
             _securityActionPending = false;
             RegenerateTokenButton.IsEnabled = true;
             RefreshIdentityActions();
-            TrustedDevicesList.IsEnabled = WindowsSenderList.IsEnabled = true;
-            AutoApproveKnownToggle.IsEnabled = true;
+            SavedList.IsEnabled = TrustedDevicesList.IsEnabled = WindowsSenderList.IsEnabled = true;
+            AskEveryTime.IsEnabled = true;
         }
 
         private void Page_SizeChanged(object sender, SizeChangedEventArgs e)

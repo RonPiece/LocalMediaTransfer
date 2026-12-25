@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Specialized;
 using LocalMediaTransfer.GUI.AppServices;
 using Microsoft.UI.Xaml;
@@ -79,6 +80,13 @@ namespace LocalMediaTransfer.GUI.Features.Network
             ViewModel.Refresh(window.ServerManager);
             CopyNetworkUrlBtn.IsEnabled = window.ReceiverOperation == null &&
                 window.ReceiverStatus == AppShellStatusKind.Running;
+        }
+
+        private void CopyLog_Click(object sender, RoutedEventArgs e)
+        {
+            if (_window != null)
+                ClipboardService.SetSensitiveText(string.Join(Environment.NewLine,
+                    _window.NetworkLogs.Select(entry => $"{entry.Time}  {entry.Message}")));
         }
 
         private void CopyNetworkUrl_Click(object sender, Microsoft.UI.Xaml.RoutedEventArgs e) =>

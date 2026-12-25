@@ -1265,6 +1265,15 @@ internal static class Program
             var row = HistoryReports.ReadWindows(windows);
             Assert(row.HasReport && row.ReportPath == windows && row.AverageSpeed.Contains("MB/s") &&
                 row.Title.StartsWith("Sent") && row.UploadedSize == "300 B", "Windows row mapping failed.");
+            var snapshot = HistoryReports.VisibleWindows(folder);
+            string later = Path.Combine(folder, "later.json");
+            File.Copy(windows, later);
+            HistoryReports.HideWindows(folder, snapshot);
+            Assert(File.Exists(windows) && HistoryReports.VisibleWindows(folder).SequenceEqual([later]),
+                "Clearing must preserve original reports and concurrent transfers.");
+            HistoryReports.HideWindows(folder, [later]);
+            Assert(HistoryReports.VisibleWindows(folder).Length == 0 && File.Exists(one),
+                "Repeated Windows clears must retain mobile exports.");
             File.WriteAllText(windows, "{");
             Assert(!HistoryReports.ReadWindows(windows).HasReport, "Corrupt report was enabled.");
             File.Delete(windows);

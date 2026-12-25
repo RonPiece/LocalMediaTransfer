@@ -17,7 +17,7 @@ namespace LocalMediaTransfer.GUI.Features.About
             var version = typeof(AboutPage).Assembly.GetName().Version;
             VersionText.Text = version is null
                 ? "Version unavailable"
-                : $"Desktop and server version {version.Major}.{version.Minor}.{version.Build}";
+                : $"Version {version.Major}.{version.Minor}.{version.Build}";
         }
 
         private async void CheckForUpdates_Click(object sender, RoutedEventArgs e)

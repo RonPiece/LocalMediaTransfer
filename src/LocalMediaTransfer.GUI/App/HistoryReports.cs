@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using LocalMediaTransfer.GUI.Models;
 using LocalMediaTransfer.GUI.Services;
@@ -8,6 +9,36 @@ namespace LocalMediaTransfer.GUI.AppServices;
 
 internal static class HistoryReports
 {
+    // Keep reports in place for Explorer and support. Snapshot names so a concurrent
+    // new report is never hidden by an earlier confirmation, even after clock changes.
+    private static string IndexPath(string folder) => Path.Combine(folder, ".cleared-windows");
+
+    internal static string[] VisibleWindows(string folder)
+    {
+        if (!Directory.Exists(folder)) return [];
+        var index = IndexPath(folder);
+        var files = Directory.GetFiles(folder, "*.json");
+        if (!File.Exists(index)) return files;
+        var hidden = File.ReadLines(index).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return files.Where(path => !hidden.Contains(Path.GetFileName(path))).ToArray();
+    }
+
+    internal static void HideWindows(string folder, string[] snapshot)
+    {
+        if (snapshot.Length == 0) return;
+        var index = IndexPath(folder);
+        var hidden = File.Exists(index) ? File.ReadLines(index).ToHashSet(StringComparer.OrdinalIgnoreCase)
+            : new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string path in snapshot) hidden.Add(Path.GetFileName(path));
+        string temp = index + "." + Guid.NewGuid().ToString("N");
+        try
+        {
+            File.WriteAllLines(temp, hidden);
+            File.Move(temp, index, overwrite: true);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
+
     internal static TransferHistoryItem ReadWindows(string path)
     {
         try

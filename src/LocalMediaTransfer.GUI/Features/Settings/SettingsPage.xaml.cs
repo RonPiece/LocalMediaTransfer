@@ -33,10 +33,18 @@ namespace LocalMediaTransfer.GUI.Features.Settings
             if (e.Parameter is MainWindow mainWindow)
             {
                 _mainWindow = mainWindow;
+                mainWindow.DiscoveryChanged += RefreshDiscovery;
                 mainWindow.ReceiverChanged += RefreshTransferGuard;
                 RefreshTransferGuard();
 
                 _isInitializing = true;
+                if (mainWindow.Content is FrameworkElement root)
+                    ThemeSelector.SelectedIndex = root.RequestedTheme switch
+                    {
+                        ElementTheme.Light => 1,
+                        ElementTheme.Dark => 2,
+                        _ => 0
+                    };
                 UploadPath.Text = mainWindow.ServerManager.UploadDir;
                 InsecureHttpToggle.IsOn = mainWindow.ServerManager.AllowInsecureHttp;
                 FilenameConflictSelector.SelectedIndex =
@@ -50,7 +58,11 @@ namespace LocalMediaTransfer.GUI.Features.Settings
 
         protected override void OnNavigatedFrom(NavigationEventArgs e)
         {
-            if (_mainWindow != null) _mainWindow.ReceiverChanged -= RefreshTransferGuard;
+            if (_mainWindow != null)
+            {
+                _mainWindow.ReceiverChanged -= RefreshTransferGuard;
+                _mainWindow.DiscoveryChanged -= RefreshDiscovery;
+            }
             base.OnNavigatedFrom(e);
         }
 
@@ -218,88 +230,25 @@ namespace LocalMediaTransfer.GUI.Features.Settings
                     : "Close behavior set to exit application.");
         }
 
+        private void RefreshDiscovery()
+        {
+            _isInitializing = true;
+            NearbyDiscoveryToggle.IsOn = AppSettingsService.NearbyDesktopDiscovery;
+            _isInitializing = false;
+        }
+
         private async void NearbyDiscoveryToggle_Toggled(object sender, RoutedEventArgs e)
         {
-            if (_isInitializing || _mainWindow == null)
-            {
-                return;
-            }
-
-            var decision = SettingsToggleDecisions.ForNearbyDiscovery(NearbyDiscoveryToggle.IsOn);
-            if (decision.RequiresConfirmation)
-            {
-                if (!await DialogService.ConfirmAsync(
-                        XamlRoot,
-                        decision.ConfirmationTitle,
-                        decision.ConfirmationMessage,
-                        "Enable discovery",
-                        "Keep disabled"))
-                {
-                    _isInitializing = true;
-                    NearbyDiscoveryToggle.IsOn = false;
-                    _isInitializing = false;
-                    return;
-                }
-            }
-
-            bool requested = NearbyDiscoveryToggle.IsOn;
-            bool previous = AppSettingsService.NearbyDesktopDiscovery;
-            try
-            {
-                AppSettingsService.NearbyDesktopDiscovery = requested;
-            }
-            catch
-            {
-                _isInitializing = true;
-                NearbyDiscoveryToggle.IsOn = previous;
-                _isInitializing = false;
-                await DialogService.ShowMessageAsync(
-                    XamlRoot,
-                    "Discovery setting was not changed",
-                    "The setting could not be saved locally.");
-                return;
-            }
-
-            PipeCommandAcknowledgement result =
-                await _mainWindow.PipeClient.SetDiscoveryEnabledAcknowledgedAsync(
-                    requested);
-            if (!result.Success)
-            {
-                try { AppSettingsService.NearbyDesktopDiscovery = previous; } catch { }
-                _isInitializing = true;
-                NearbyDiscoveryToggle.IsOn = previous;
-                _isInitializing = false;
-                await DialogService.ShowMessageAsync(
-                    XamlRoot,
-                    "Discovery setting was not changed",
-                    result.Error);
-                return;
-            }
-
-            _mainWindow.AddNetworkLog(decision.LogMessage(requested));
+            if (_isInitializing || _mainWindow == null) return;
+            NearbyDiscoveryToggle.IsEnabled = false;
+            try { await _mainWindow.ChangeDiscoveryAsync(NearbyDiscoveryToggle.IsOn); }
+            finally { RefreshDiscovery(); NearbyDiscoveryToggle.IsEnabled = true; }
         }
 
         private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
         {
             bool useDesktopLayout = ResponsiveLayoutDecisions.UseDesktopPage(e.NewSize.Width);
             RootLayout.Padding = new Thickness(useDesktopLayout ? 24 : 16);
-            SettingsCardsColumn2.Width = useDesktopLayout
-                ? new GridLength(1, GridUnitType.Star)
-                : new GridLength(0);
-
-            Place(FilenameConflictCard, useDesktopLayout ? 1 : 2, useDesktopLayout ? 1 : 0);
-            Place(AutoStartCard, useDesktopLayout ? 4 : 5, useDesktopLayout ? 1 : 0);
-            Place(MinimizeCard, useDesktopLayout ? 5 : 6, 0);
-            Place(PrivacySection, useDesktopLayout ? 6 : 7, 0);
-            Place(DiscoveryCard, useDesktopLayout ? 7 : 8, 0);
-            Place(HttpCard, useDesktopLayout ? 8 : 9, 0);
         }
-
-        private static void Place(FrameworkElement element, int row, int column)
-        {
-            Grid.SetRow(element, row);
-            Grid.SetColumn(element, column);
-        }
-
     }
 }

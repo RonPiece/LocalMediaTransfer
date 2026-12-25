@@ -33,7 +33,7 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
             _isDashboardInitialized = true;
             ConnectionModeSelector.SelectionChanged += ConnectionModeSelector_SelectionChanged;
             
-            NearbyReceiverToggle.IsOn = AppSettingsService.NearbyDesktopDiscovery;
+
         }
 
         protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -43,6 +43,8 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
             if (e.Parameter is MainWindow mainWindow)
             {
                 _mainWindow = mainWindow;
+                mainWindow.DiscoveryChanged += RefreshDiscovery;
+                RefreshDiscovery();
                 mainWindow.ReceiverChanged += RenderReceiver;
                 _pipeClient = mainWindow.PipeClient;
                 _pipeClient.ConnectionChanged += OnPipeConnectionChanged;
@@ -77,6 +79,7 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
             }
             if (_mainWindow != null)
             {
+                _mainWindow.DiscoveryChanged -= RefreshDiscovery;
                 _mainWindow.PendingApprovalsChanged -= OnPendingApprovalsChanged;
                 _mainWindow.ReceiverChanged -= RenderReceiver;
             }
@@ -167,7 +170,7 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
             {
                 _ready = true;
                 SetPairingControls(false, false);
-                NativeReceiverStatus.Text = "Pairing closed. Saved PCs can reconnect. Open pairing for a new PC.";
+                NativeReceiverStatus.Text = "Pairing closed · Opens for 2 minutes.";
                 _ = RefreshIosPairingAsync(window);
             }
         }
@@ -414,7 +417,7 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
                 _pairingSecondsRemaining = 0;
                 SetPairingControls(isOpen: false, isBusy: false);
                 NativeReceiverStatus.Text =
-                    "Pairing closed. Saved PCs can reconnect. Open pairing for a new PC.";
+                    "Pairing closed · Opens for 2 minutes.";
                 return;
             }
 
@@ -429,7 +432,8 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
         {
             PairWindowsButton.Content = isBusy && !isOpen
                 ? "Opening pairing…"
-                : isOpen ? "Pairing open" : "Pair a Windows computer";
+                : isOpen ? "Pairing open" : "Open pairing";
+            PairWindowsButton.Visibility = isOpen ? Visibility.Collapsed : Visibility.Visible;
             PairWindowsButton.IsEnabled = _ready && !isOpen && !isBusy;
             CloseWindowsPairingButton.Visibility = isOpen
                 ? Visibility.Visible
@@ -462,26 +466,26 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
                 SetPairingControls(isOpen: false, isBusy: false);
             }
             NativeReceiverStatus.Text = connected
-                ? "Pairing closed. Saved PCs can reconnect. Open pairing for a new PC."
+                ? "Pairing closed · Opens for 2 minutes."
                 : "Not ready. Waiting for the authenticated local receiver service.";
         });
 
+        private void ManageDevices_Click(object sender, RoutedEventArgs e) => _mainWindow?.ManageDevices();
+
+        private bool _syncingDiscovery;
+        private void RefreshDiscovery()
+        {
+            _syncingDiscovery = true;
+            NearbyReceiverToggle.IsOn = AppSettingsService.NearbyDesktopDiscovery;
+            _syncingDiscovery = false;
+        }
+
         private async void NearbyReceiverToggle_Toggled(object sender, RoutedEventArgs e)
         {
-            if (!_isDashboardInitialized) return;
-            bool enabled = NearbyReceiverToggle.IsOn;
-            AppSettingsService.NearbyDesktopDiscovery = enabled;
-            if (_pipeClient?.IsConnected == true)
-            {
-                PipeCommandAcknowledgement result =
-                    await _pipeClient.SetDiscoveryEnabledAcknowledgedAsync(enabled);
-                if (!result.Success)
-                {
-                    NearbyReceiverToggle.IsOn = !enabled;
-                    AppSettingsService.NearbyDesktopDiscovery = !enabled;
-                    NativeReceiverStatus.Text = "Discovery setting was not applied: " + result.Error;
-                }
-            }
+            if (_syncingDiscovery || _mainWindow == null) return;
+            NearbyReceiverToggle.IsEnabled = false;
+            try { await _mainWindow.ChangeDiscoveryAsync(NearbyReceiverToggle.IsOn); }
+            finally { RefreshDiscovery(); NearbyReceiverToggle.IsEnabled = _ready; }
         }
 
         private void Page_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -490,10 +494,6 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
             RootLayout.Padding = useDesktopLayout
                 ? new Thickness(20, 20, 20, 24)
                 : new Thickness(16, 16, 16, 24);
-            NativeReceiverActions.Orientation = e.NewSize.Width < 640
-                ? Orientation.Vertical
-                : Orientation.Horizontal;
-
             ConnectionMethodsColumn1.Width = new GridLength(1, GridUnitType.Star);
             ConnectionMethodsColumn2.Width = useDesktopLayout
                 ? new GridLength(0.8, GridUnitType.Star)
