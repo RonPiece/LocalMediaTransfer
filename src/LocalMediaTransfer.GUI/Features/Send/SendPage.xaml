@@ -93,7 +93,8 @@
             </Border>
 
             <Border x:Name="FileCard" Style="{StaticResource LmtCardBorderStyle}" Padding="16"
-                    Visibility="Collapsed" AllowDrop="True" DragOver="Files_DragOver" Drop="Files_Drop">
+                    Visibility="Collapsed" AllowDrop="True" DragEnter="Files_DragOver" DragOver="Files_DragOver"
+                    DragLeave="Files_DragLeave" Drop="Files_Drop">
                 <StackPanel Spacing="12">
                     <Grid ColumnSpacing="10">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -104,12 +105,36 @@
                                     IsEnabled="False" AutomationProperties.Name="Choose files to send"/>
                         </StackPanel>
                     </Grid>
-                    <Border x:Name="DropHint" Background="{ThemeResource LmtTint}" CornerRadius="8" Padding="12">
-                        <StackPanel HorizontalAlignment="Center" Orientation="Horizontal" Spacing="10">
-                            <SymbolIcon Symbol="Folder" Foreground="{ThemeResource LmtAccent}"/>
-                            <TextBlock Text="Drop files here or select Add files" Foreground="{ThemeResource LmtAccent}"/>
-                        </StackPanel>
-                    </Border>
+                    <Button x:Name="DropHint" Click="ChooseFiles_Click" HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Stretch" Padding="0" BorderThickness="0"
+                            CornerRadius="12" AutomationProperties.Name="Browse or drop files"
+                            PointerEntered="DropHint_Entered" PointerExited="DropHint_Exited">
+                        <Grid Background="{ThemeResource LmtTint}" CornerRadius="12" MinHeight="86">
+                            <Rectangle RadiusX="11" RadiusY="11" Stroke="{ThemeResource LmtAccent}"
+                                       StrokeThickness="1.5" StrokeDashArray="5,4" Opacity="0.55"/>
+                            <Border x:Name="DropGlow" Background="{ThemeResource LmtSuccessTint}" Opacity="0"
+                                    BorderBrush="{ThemeResource LmtSuccess}" BorderThickness="2" CornerRadius="12"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                        Padding="12,14" Spacing="14" IsHitTestVisible="False">
+                                <Border Background="{ThemeResource LmtCard}" Padding="11" CornerRadius="12">
+                                    <Grid Width="24" Height="24">
+                                        <Path Stroke="{ThemeResource LmtAccent}" StrokeThickness="1.8" StrokeLineJoin="Round"
+                                              Data="M2,14 V19 Q2,21 4,21 H20 Q22,21 22,19 V14"/>
+                                        <Path Stroke="{ThemeResource LmtAccent}" StrokeThickness="2" StrokeLineJoin="Round"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                              Data="M12,3 V15 M6,9 L12,15 L18,9">
+                                            <Path.RenderTransform><TranslateTransform x:Name="DropArrow"/></Path.RenderTransform>
+                                        </Path>
+                                    </Grid>
+                                </Border>
+                                <StackPanel VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock x:Name="DropTitle" Text="Drop files here" FontWeight="SemiBold" FontSize="16"/>
+                                    <TextBlock x:Name="DropCaption" Text="Or click to browse this PC" FontSize="13"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
+                    </Button>
                     <Border x:Name="ListContainer">
                         <ListView x:Name="FilesList" MaxHeight="230" SelectionMode="None"
                                   Background="Transparent"

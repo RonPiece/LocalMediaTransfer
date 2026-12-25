@@ -75,7 +75,7 @@ public sealed class SegmentStrip : UserControl
     private void Paint()
     {
         Brush Get(string key) => (Brush)Application.Current.Resources[key];
-        _track.Background = Get("LmtPage");
+        _track.Background = Get("LmtSegmentTrack");
         _marker.Background = Get("LmtCard");
         _marker.BorderBrush = Get("AccentButtonBackground");
         for (int i = 0; i < _tabs.Length; i++)

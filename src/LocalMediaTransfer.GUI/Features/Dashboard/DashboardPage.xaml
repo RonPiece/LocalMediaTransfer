@@ -19,7 +19,6 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
             <Grid>
@@ -93,35 +92,41 @@
                         Style="{StaticResource LmtCardBorderStyle}"
                         Padding="18"
                         MinWidth="0">
-                    <StackPanel Spacing="12">
+                    <Grid RowSpacing="12">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <Border Style="{StaticResource LmtBadge}" Padding="9"><SymbolIcon Symbol="CellPhone" Foreground="{ThemeResource LmtAccent}"/></Border>
                             <TextBlock Text="Connect a phone" FontSize="16"
                                        FontWeight="SemiBold"
                                        VerticalAlignment="Center" />
                         </StackPanel>
-                        <TextBlock Text="Open Local Media Transfer on your phone and scan this pairing code."
+                        <TextBlock Grid.Row="1" Text="Open Local Media Transfer on your phone and scan this pairing code."
                                    TextWrapping="Wrap"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <Image x:Name="QrCodeImage"
-                               Width="172"
-                               Height="172"
+                        <Image x:Name="QrCodeImage" Grid.Row="2" VerticalAlignment="Center"
+                               Width="208"
+                               Height="208"
                                MinWidth="150"
                                MinHeight="150"
                                HorizontalAlignment="Center"
                                AutomationProperties.Name="Phone pairing QR code" />
-                        <TextBlock Text="This code is for the installed mobile app. Browser users need the separate one-time link."
+                        <TextBlock Grid.Row="3" Text="This code is for the installed mobile app. Browser users need the separate one-time link."
                                    FontSize="12"
                                    TextWrapping="Wrap"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                    </StackPanel>
+                    </Grid>
                 </Border>
 
                 <StackPanel x:Name="SecondaryMethodsPanel"
                             Grid.Row="1"
                             Grid.Column="0"
                             Spacing="14">
-                    <Border Style="{StaticResource LmtCardBorderStyle}"
+                    <Border x:Name="ControlsCard" Style="{StaticResource LmtCardBorderStyle}"
                             Padding="18">
                         <StackPanel Spacing="12">
                             <TextBlock Text="Receiver controls" FontWeight="SemiBold" />
@@ -147,9 +152,7 @@
                             </StackPanel>
                         </StackPanel>
                     </Border>
-                </StackPanel>
-            </Grid>
-                    <Border Grid.Row="3" Style="{StaticResource LmtCardBorderStyle}"
+                    <Border x:Name="BrowserCard" Style="{StaticResource LmtCardBorderStyle}"
                             Padding="18">
                         <StackPanel Spacing="12">
                             <StackPanel Orientation="Horizontal" Spacing="8">
@@ -287,7 +290,8 @@
                             </Button>
                         </StackPanel>
                     </Border>
-
+                </StackPanel>
+            </Grid>
         </Grid>
     </ScrollViewer>
 </Page>

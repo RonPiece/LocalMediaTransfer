@@ -494,6 +494,7 @@ namespace LocalMediaTransfer.GUI.Features.Dashboard
             RootLayout.Padding = useDesktopLayout
                 ? new Thickness(20, 20, 20, 24)
                 : new Thickness(16, 16, 16, 24);
+            ConnectionMethodsGrid.RowSpacing = useDesktopLayout ? 0 : 14;
             ConnectionMethodsColumn1.Width = new GridLength(1, GridUnitType.Star);
             ConnectionMethodsColumn2.Width = useDesktopLayout
                 ? new GridLength(0.8, GridUnitType.Star)

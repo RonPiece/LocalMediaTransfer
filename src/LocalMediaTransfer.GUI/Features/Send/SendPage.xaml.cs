@@ -15,6 +15,7 @@ using Windows.Storage.Pickers;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 
 namespace LocalMediaTransfer.GUI.Features.Send;
 
@@ -114,6 +115,7 @@ public sealed partial class SendPage : Page
     {
         base.OnNavigatedFrom(e);
         _isNavigated = false;
+        ResetDropHint();
         if (_window is not null && !IsTransferActive())
             _window.NativeTransferCancellationRequested -= OnNativeTransferCancellationRequested;
     }
@@ -397,16 +399,62 @@ public sealed partial class SendPage : Page
     private bool CanEditSelection() => !_addingFiles && _connectedReceiver != null &&
         SendStateMachine.CanSelectFiles(_state);
 
+    private readonly Storyboard _dropMotion = new();
+    private bool _dropHover, _dropReady;
+
+    private void DropHint_Entered(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) =>
+        UpdateDropHint(true, _dropReady);
+
+    private void DropHint_Exited(object sender, Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e) =>
+        UpdateDropHint(false, _dropReady);
+
+    private void Files_DragLeave(object sender, DragEventArgs e) => ResetDropHint();
+
+    private void ResetDropHint() => UpdateDropHint(false, false);
+
+    private void UpdateDropHint(bool hover, bool ready)
+    {
+        if (_dropHover == hover && _dropReady == ready) return;
+        _dropHover = hover;
+        _dropReady = ready;
+        DropTitle.Text = ready ? "Release to add files" : "Drop files here";
+        DropCaption.Text = ready ? "Individual files only" : "Or click to browse this PC";
+
+        double y = DropArrow.Y, opacity = DropGlow.Opacity;
+        _dropMotion.Stop();
+        DropArrow.Y = ready ? 3 : hover ? -3 : 0;
+        DropGlow.Opacity = ready ? 1 : hover ? 0.32 : 0;
+        if (!IsLoaded || !new Windows.UI.ViewManagement.UISettings().AnimationsEnabled) return;
+
+        _dropMotion.Children.Clear();
+        void Animate(DependencyObject target, string property, double from, double to)
+        {
+            var transition = new DoubleAnimation
+            {
+                From = from, To = to, Duration = TimeSpan.FromMilliseconds(ready || hover ? 180 : 130),
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop
+            };
+            Storyboard.SetTarget(transition, target);
+            Storyboard.SetTargetProperty(transition, property);
+            _dropMotion.Children.Add(transition);
+        }
+        Animate(DropArrow, "Y", y, DropArrow.Y);
+        Animate(DropGlow, "Opacity", opacity, DropGlow.Opacity);
+        _dropMotion.Begin();
+    }
+
     private void Files_DragOver(object sender, DragEventArgs e)
     {
         e.AcceptedOperation = CanEditSelection() && e.DataView.Contains(StandardDataFormats.StorageItems)
             ? DataPackageOperation.Copy : DataPackageOperation.None;
+        UpdateDropHint(false, e.AcceptedOperation == DataPackageOperation.Copy);
         e.Handled = true;
     }
 
     private async void Files_Drop(object sender, DragEventArgs e)
     {
         e.Handled = true;
+        ResetDropHint();
         if (!CanEditSelection() || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
         var deferral = e.GetDeferral();
         try
@@ -715,6 +763,8 @@ public sealed partial class SendPage : Page
         TransferActions.Visibility = Show(!choosing || checking);
         CancelButton.Visibility = Show(transferring || checking);
         DropHint.Visibility = Show(!_addingFiles);
+        DropHint.IsEnabled = CanEditSelection();
+        if (!DropHint.IsEnabled) ResetDropHint();
         ListContainer.Visibility = Show(_files.Count > 0);
         StatusBar.IsOpen = state is SendState.Error or SendState.Mixed or SendState.Cancelled or SendState.Completed;
         ReceiverHint.Text = message;

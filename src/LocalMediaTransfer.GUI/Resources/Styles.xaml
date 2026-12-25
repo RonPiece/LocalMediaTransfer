@@ -5,6 +5,7 @@
 
     <ResourceDictionary.ThemeDictionaries>
             <ResourceDictionary x:Key="Light">
+                <SolidColorBrush x:Key="LmtSegmentTrack" Color="#E1E8EF"/>
                 <SolidColorBrush x:Key="AccentButtonBackground" Color="#00615E"/>
                 <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#087B73"/>
                 <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#004B49"/>
@@ -39,6 +40,7 @@
                 <SolidColorBrush x:Key="LmtSuccessTint" Color="#E6F6EF" />
             </ResourceDictionary>
             <ResourceDictionary x:Key="Default">
+                <SolidColorBrush x:Key="LmtSegmentTrack" Color="#101820"/>
                 <SolidColorBrush x:Key="AccentButtonBackground" Color="#79E2D1"/>
                 <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#97EFE0"/>
                 <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#53C9B7"/>
@@ -73,6 +75,7 @@
                 <SolidColorBrush x:Key="LmtSuccessTint" Color="#153D31" />
             </ResourceDictionary>
             <ResourceDictionary x:Key="HighContrast">
+                <SolidColorBrush x:Key="LmtSegmentTrack" Color="{ThemeResource SystemColorWindowColor}"/>
                 <SolidColorBrush x:Key="AccentButtonBackground" Color="{ThemeResource SystemColorHighlightColor}"/>
                 <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="{ThemeResource SystemColorHighlightColor}"/>
                 <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="{ThemeResource SystemColorHighlightColor}"/>
